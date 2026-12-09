@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Domain project is the core of the application. It must not reference any other project or framework. -->
+
+</Project>
