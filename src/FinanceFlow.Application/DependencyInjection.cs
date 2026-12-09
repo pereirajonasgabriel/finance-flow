@@ -1,5 +1,6 @@
 using FinanceFlow.Application.Categories;
 using FinanceFlow.Application.Transactions;
+using FinanceFlow.Application.Transactions.Import;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -15,6 +16,7 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<CategoryService>();
         services.AddScoped<TransactionService>();
+        services.AddScoped<TransactionImportService>();
 
         return services;
     }

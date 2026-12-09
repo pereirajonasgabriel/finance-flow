@@ -123,3 +123,17 @@ GET {{baseUrl}}/transactions/00000000-0000-0000-0000-000000000000
 
 # List transactions
 GET {{baseUrl}}/transactions?page=1&pageSize=20
+
+### CSV import preview
+
+# Parses and validates a CSV without saving anything. The sample has valid rows (one with a quoted
+# comma and escaped quotes) and invalid ones, to show row-level errors.
+POST {{baseUrl}}/transactions/import/preview
+Content-Type: multipart/form-data; boundary=FinanceFlowBoundary
+
+--FinanceFlowBoundary
+Content-Disposition: form-data; name="file"; filename="transactions-import.csv"
+Content-Type: text/csv
+
+< ../../samples/transactions-import.csv
+--FinanceFlowBoundary--
