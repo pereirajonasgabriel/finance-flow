@@ -125,6 +125,60 @@ public class TransactionServiceTests
         Assert.Contains(field, result.Errors.Keys);
     }
 
+    [Fact]
+    public async Task ListAsync_WithPageBeyondData_ReturnsEmptyPageWithTotals()
+    {
+        for (var day = 1; day <= 3; day++)
+        {
+            _repository.Seed($"Item {day}", new DateOnly(2026, 12, day));
+        }
+
+        var result = await _service.ListAsync(5, 2, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid);
+        var page = result.Value!;
+        Assert.Empty(page.Items);
+        Assert.Equal(5, page.Page);
+        Assert.Equal(2, page.PageSize);
+        Assert.Equal(3, page.TotalCount);
+        Assert.Equal(2, page.TotalPages);
+    }
+
+    // 1073741825 * 2 - 2 = 2^31, one more than int.MaxValue: the first page whose offset overflowed.
+    [Theory]
+    [InlineData(1_073_741_824, 2)]
+    [InlineData(1_073_741_825, 2)]
+    [InlineData(int.MaxValue, 1)]
+    [InlineData(int.MaxValue, TransactionService.MaxPageSize)]
+    public async Task ListAsync_WithLargePageNumber_ReturnsEmptyPageWithoutOverflow(int pageNumber, int pageSize)
+    {
+        _repository.Seed("Rent", new DateOnly(2026, 12, 1));
+
+        var result = await _service.ListAsync(pageNumber, pageSize, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid);
+        var page = result.Value!;
+        Assert.Empty(page.Items);
+        Assert.Equal(pageNumber, page.Page);
+        Assert.Equal(pageSize, page.PageSize);
+        Assert.Equal(1, page.TotalCount);
+        Assert.Equal(1, page.TotalPages);
+        Assert.InRange(_repository.LastSkip, 0, int.MaxValue);
+    }
+
+    [Theory]
+    [InlineData(1, 20, 0)]
+    [InlineData(2, 20, 20)]
+    [InlineData(3, 100, 200)]
+    [InlineData(1_073_741_824, 2, int.MaxValue - 1)]
+    [InlineData(1_073_741_825, 2, int.MaxValue)]
+    [InlineData(int.MaxValue, 1, int.MaxValue - 1)]
+    [InlineData(int.MaxValue, TransactionService.MaxPageSize, int.MaxValue)]
+    public void CalculateSkip_NeverOverflowsAndCapsAtIntMaxValue(int page, int pageSize, int expected)
+    {
+        Assert.Equal(expected, TransactionService.CalculateSkip(page, pageSize));
+    }
+
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
@@ -136,6 +190,9 @@ public class TransactionServiceTests
     private sealed class InMemoryTransactionRepository : ITransactionRepository
     {
         public List<Transaction> Items { get; } = [];
+
+        /// <summary>The offset received by the last <see cref="ListAsync"/> call.</summary>
+        public int LastSkip { get; private set; }
 
         public Transaction Seed(string description, DateOnly date)
         {
@@ -158,6 +215,10 @@ public class TransactionServiceTests
             int take,
             CancellationToken cancellationToken)
         {
+            // EF Core rejects a negative offset; LINQ to Objects would silently treat it as 0 and hide the bug.
+            ArgumentOutOfRangeException.ThrowIfNegative(skip);
+            LastSkip = skip;
+
             IReadOnlyList<Transaction> page =
             [
                 .. Items

@@ -130,6 +130,19 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
     }
 
     [Theory]
+    [InlineData("/transactions?page=1073741825&pageSize=2")]
+    [InlineData("/transactions?page=2147483647&pageSize=100")]
+    public async Task List_WithLargePageNumber_Returns200WithEmptyPage(string url)
+    {
+        var response = await _client.GetAsync(url, CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = await response.Content.ReadFromJsonAsync<PagedResponse<TransactionResponse>>(CancellationToken);
+        Assert.NotNull(page);
+        Assert.Empty(page.Items);
+    }
+
+    [Theory]
     [InlineData("/transactions?page=0")]
     [InlineData("/transactions?pageSize=101")]
     [InlineData("/transactions?page=abc")]

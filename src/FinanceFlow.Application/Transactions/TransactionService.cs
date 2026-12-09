@@ -96,7 +96,7 @@ public sealed class TransactionService(ITransactionRepository repository, TimePr
         }
 
         var (items, totalCount) = await repository
-            .ListAsync((pageNumber - 1) * size, size, cancellationToken)
+            .ListAsync(CalculateSkip(pageNumber, size), size, cancellationToken)
             .ConfigureAwait(false);
 
         var totalPages = (int)Math.Ceiling(totalCount / (double)size);
@@ -107,5 +107,20 @@ public sealed class TransactionService(ITransactionRepository repository, TimePr
             size,
             totalCount,
             totalPages));
+    }
+
+    /// <summary>
+    /// Number of items before the requested page, computed without overflow.
+    /// </summary>
+    /// <remarks>
+    /// <c>(page - 1) * pageSize</c> can exceed <see cref="int.MaxValue"/> for large page numbers. The product
+    /// is computed as a <see langword="long"/> and capped at <see cref="int.MaxValue"/>: the total count is an
+    /// <see langword="int"/>, so a capped offset is already past the last item and the page is simply empty.
+    /// </remarks>
+    internal static int CalculateSkip(int page, int pageSize)
+    {
+        var skip = (long)(page - 1) * pageSize;
+
+        return (int)Math.Min(skip, int.MaxValue);
     }
 }

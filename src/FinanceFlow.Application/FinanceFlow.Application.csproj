@@ -5,6 +5,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="FinanceFlow.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\FinanceFlow.Domain\FinanceFlow.Domain.csproj" />
   </ItemGroup>
 
