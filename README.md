@@ -1,5 +1,7 @@
 # FinanceFlow
 
+[![CI](https://github.com/pereirajonasgabriel/finance-flow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pereirajonasgabriel/finance-flow/actions/workflows/ci.yml)
+
 FinanceFlow is a personal finance application built as a **.NET 10 modular monolith**.
 It currently contains the solution structure, an ASP.NET Core Web API with a health endpoint
 and an OpenAPI document, the `Transaction` domain model, PostgreSQL persistence with EF Core,
@@ -243,3 +245,10 @@ To run only one kind:
 dotnet test --project tests/FinanceFlow.UnitTests
 dotnet test --project tests/FinanceFlow.IntegrationTests
 ```
+
+### Continuous integration
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request to `main` and every
+push to `main`: it restores, builds in Release, and runs both test projects on an Ubuntu runner. The
+integration tests use the runner's Docker, so no database or secrets are configured. The result shows
+on the pull request and in the repository's **Actions** tab.
