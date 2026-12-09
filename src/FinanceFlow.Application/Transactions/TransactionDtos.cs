@@ -4,13 +4,13 @@ using FinanceFlow.Domain.Transactions;
 namespace FinanceFlow.Application.Transactions;
 
 /// <summary>
-/// Body of a request to create a transaction.
+/// Body of a request to create a transaction (POST) or replace one (PUT): both send every editable field.
 /// </summary>
 /// <remarks>
 /// Every property is nullable so that a missing field can be reported as a validation error
 /// instead of silently becoming a default value such as 0 or 0001-01-01.
 /// </remarks>
-public sealed record CreateTransactionRequest(
+public sealed record TransactionRequest(
     [property: Description("What the transaction was for. Required, at most 200 characters.")]
     string? Description,
     [property: Description("The value. Required, greater than zero, at most 2 decimal places.")]

@@ -106,6 +106,40 @@ public sealed class Transaction
     }
 
     /// <summary>
+    /// Replaces every editable value, applying the same invariants as <see cref="Create"/>.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Id"/> and <see cref="CreatedAt"/> never change. Nothing is modified when a value is invalid.
+    /// </remarks>
+    /// <param name="description">Required; surrounding whitespace is removed.</param>
+    /// <param name="amount">Must be greater than zero, with at most two decimal places.</param>
+    /// <param name="currency">A three-letter currency code; it is stored in upper case.</param>
+    /// <param name="transactionDate">The day the transaction happened.</param>
+    /// <param name="category">An existing category, or <see langword="null"/> to remove the category.</param>
+    /// <exception cref="DomainValidationException">One or more arguments break the invariants.</exception>
+    public void Update(
+        string description,
+        decimal amount,
+        string currency,
+        DateOnly transactionDate,
+        Category? category)
+    {
+        var errors = Validate(description, amount, currency);
+
+        if (errors.Count > 0)
+        {
+            throw new DomainValidationException(errors);
+        }
+
+        Description = description.Trim();
+        Amount = amount;
+        Currency = NormalizeCurrency(currency);
+        TransactionDate = transactionDate;
+        Category = category;
+        CategoryId = category?.Id;
+    }
+
+    /// <summary>
     /// Checks the values against the invariants without creating a transaction.
     /// </summary>
     /// <returns>

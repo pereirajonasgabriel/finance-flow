@@ -94,6 +94,28 @@ Content-Type: application/json
 
 ###
 
+# Replace a transaction: send every field; categoryId null removes the category
+# (replace the id with one returned above)
+@transactionId = 00000000-0000-0000-0000-000000000000
+
+PUT {{baseUrl}}/transactions/{{transactionId}}
+Content-Type: application/json
+
+{
+  "description": "Supermarket",
+  "amount": 160,
+  "currency": "BRL",
+  "transactionDate": "2026-12-01",
+  "categoryId": null
+}
+
+###
+
+# Delete a transaction: 204, or 404 when it does not exist
+DELETE {{baseUrl}}/transactions/{{transactionId}}
+
+###
+
 # Get a transaction by id (replace with an id returned above)
 GET {{baseUrl}}/transactions/00000000-0000-0000-0000-000000000000
 

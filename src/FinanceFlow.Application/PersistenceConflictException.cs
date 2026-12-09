@@ -13,6 +13,9 @@ public enum PersistenceConflict
 
     /// <summary>The referenced category no longer exists (foreign key).</summary>
     CategoryNotFound,
+
+    /// <summary>The row being updated no longer exists: it was deleted after it was loaded.</summary>
+    RecordNotFound,
 }
 
 /// <summary>

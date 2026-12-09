@@ -22,7 +22,7 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
     [Fact]
     public async Task Post_WithValidBody_Returns201AndPersistsTransaction()
     {
-        var request = new CreateTransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), null);
+        var request = new TransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), null);
 
         var response = await _client.PostAsJsonAsync("/transactions", request, CancellationToken);
 
@@ -43,7 +43,7 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
     [Fact]
     public async Task Get_AfterCreate_ReturnsTheSameTransaction()
     {
-        var request = new CreateTransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 5), null);
+        var request = new TransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 5), null);
         var createResponse = await _client.PostAsJsonAsync("/transactions", request, CancellationToken);
         var created = await createResponse.Content.ReadFromJsonAsync<TransactionResponse>(CancellationToken);
 
@@ -103,7 +103,7 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
         await factory.ClearTransactionsAsync();
         foreach (var day in new[] { 1, 3, 2 })
         {
-            var request = new CreateTransactionRequest($"Day {day}", 10m, "BRL", new DateOnly(2026, 12, day), null);
+            var request = new TransactionRequest($"Day {day}", 10m, "BRL", new DateOnly(2026, 12, day), null);
             (await _client.PostAsJsonAsync("/transactions", request, CancellationToken)).EnsureSuccessStatusCode();
         }
 
@@ -162,7 +162,9 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
 
         Assert.Contains("\"/transactions\"", document, StringComparison.Ordinal);
         Assert.Contains("\"/transactions/{id}\"", document, StringComparison.Ordinal);
-        Assert.Contains("\"CreateTransactionRequest\"", document, StringComparison.Ordinal);
+        Assert.Contains("\"TransactionRequest\"", document, StringComparison.Ordinal);
+        Assert.Contains("\"UpdateTransaction\"", document, StringComparison.Ordinal);
+        Assert.Contains("\"DeleteTransaction\"", document, StringComparison.Ordinal);
         Assert.Contains("\"/categories\"", document, StringComparison.Ordinal);
         Assert.Contains("\"/categories/{id}\"", document, StringComparison.Ordinal);
         Assert.Contains("\"CategoryRequest\"", document, StringComparison.Ordinal);
