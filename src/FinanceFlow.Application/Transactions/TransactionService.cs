@@ -1,3 +1,4 @@
+using FinanceFlow.Application.Categories;
 using FinanceFlow.Domain.Transactions;
 
 namespace FinanceFlow.Application.Transactions;
@@ -9,7 +10,10 @@ namespace FinanceFlow.Application.Transactions;
 /// Business rules live in <see cref="Transaction"/>. This service checks that the request is complete,
 /// turns domain violations into validation errors, and maps entities to response DTOs.
 /// </remarks>
-public sealed class TransactionService(ITransactionRepository repository, TimeProvider timeProvider)
+public sealed class TransactionService(
+    ITransactionRepository repository,
+    ICategoryRepository categoryRepository,
+    TimeProvider timeProvider)
 {
     /// <summary>Page size used when the caller does not choose one.</summary>
     public const int DefaultPageSize = 20;
@@ -24,7 +28,7 @@ public sealed class TransactionService(ITransactionRepository repository, TimePr
         ArgumentNullException.ThrowIfNull(request);
 
         var errors = Transaction
-            .Validate(request.Description, request.Amount ?? 0, request.Currency, request.Category)
+            .Validate(request.Description, request.Amount ?? 0, request.Currency)
             .ToDictionary(error => error.Key, error => new[] { error.Value });
 
         // Missing values get a clearer message than the domain rule they would otherwise break.
@@ -48,15 +52,32 @@ public sealed class TransactionService(ITransactionRepository repository, TimePr
             return Result<TransactionResponse>.Invalid(errors);
         }
 
+        var category = request.CategoryId is { } categoryId
+            ? await categoryRepository.GetByIdAsync(categoryId, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        if (request.CategoryId is { } missingId && category is null)
+        {
+            return CategoryService.NotFound<TransactionResponse>(missingId);
+        }
+
         var transaction = Transaction.Create(
             request.Description!,
             request.Amount!.Value,
             request.Currency!,
             request.TransactionDate!.Value,
-            request.Category,
+            category,
             timeProvider.GetUtcNow());
 
-        await repository.AddAsync(transaction, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await repository.AddAsync(transaction, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PersistenceConflictException exception) when (exception.Conflict == PersistenceConflict.CategoryNotFound)
+        {
+            // The category was deleted between the check above and the insert.
+            return CategoryService.NotFound<TransactionResponse>(request.CategoryId!.Value);
+        }
 
         return Result<TransactionResponse>.Success(TransactionResponse.FromDomain(transaction));
     }

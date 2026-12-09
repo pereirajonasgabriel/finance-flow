@@ -19,8 +19,8 @@ public sealed record CreateTransactionRequest(
     string? Currency,
     [property: Description("The day the transaction happened (yyyy-MM-dd). Required.")]
     DateOnly? TransactionDate,
-    [property: Description("Optional category, at most 100 characters.")]
-    string? Category);
+    [property: Description("Optional id of an existing category (see /categories). Omit or send null for no category. An unknown id returns 404.")]
+    Guid? CategoryId);
 
 /// <summary>
 /// A transaction as returned by the API.
@@ -36,8 +36,10 @@ public sealed record TransactionResponse(
     string Currency,
     [property: Description("The day the transaction happened.")]
     DateOnly TransactionDate,
-    [property: Description("Optional category; null when not set.")]
-    string? Category,
+    [property: Description("Id of the transaction's category; null when it has none.")]
+    Guid? CategoryId,
+    [property: Description("Current name of the transaction's category; null when it has none.")]
+    string? CategoryName,
     [property: Description("When the transaction was recorded, in UTC.")]
     DateTimeOffset CreatedAt)
 {
@@ -45,13 +47,20 @@ public sealed record TransactionResponse(
     {
         ArgumentNullException.ThrowIfNull(transaction);
 
+        if (transaction.CategoryId is not null && transaction.Category is null)
+        {
+            throw new InvalidOperationException(
+                $"Transaction '{transaction.Id}' has a category, but it was not loaded. Include it in the query.");
+        }
+
         return new TransactionResponse(
             transaction.Id,
             transaction.Description,
             transaction.Amount,
             transaction.Currency,
             transaction.TransactionDate,
-            transaction.Category,
+            transaction.CategoryId,
+            transaction.Category?.Name,
             transaction.CreatedAt);
     }
 }

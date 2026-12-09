@@ -9,15 +9,16 @@ namespace FinanceFlow.Infrastructure.Persistence;
 /// </summary>
 internal sealed class TransactionRepository(FinanceFlowDbContext dbContext) : ITransactionRepository
 {
-    public async Task AddAsync(Transaction transaction, CancellationToken cancellationToken)
+    public Task AddAsync(Transaction transaction, CancellationToken cancellationToken)
     {
         dbContext.Transactions.Add(transaction);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return dbContext.SaveChangesTranslatingConflictsAsync(cancellationToken);
     }
 
     public Task<Transaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.Transactions
             .AsNoTracking()
+            .Include(transaction => transaction.Category)
             .FirstOrDefaultAsync(transaction => transaction.Id == id, cancellationToken);
 
     public async Task<(IReadOnlyList<Transaction> Items, int TotalCount)> ListAsync(
@@ -30,6 +31,7 @@ internal sealed class TransactionRepository(FinanceFlowDbContext dbContext) : IT
         // Id is a time-ordered UUID v7, so it makes the order stable when dates are equal.
         var items = await dbContext.Transactions
             .AsNoTracking()
+            .Include(transaction => transaction.Category)
             .OrderByDescending(transaction => transaction.TransactionDate)
             .ThenByDescending(transaction => transaction.Id)
             .Skip(skip)

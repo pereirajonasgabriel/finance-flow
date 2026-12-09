@@ -1,4 +1,5 @@
 using FinanceFlow.Api;
+using FinanceFlow.Api.Categories;
 using FinanceFlow.Api.Transactions;
 using FinanceFlow.Application;
 using FinanceFlow.Infrastructure;
@@ -29,6 +30,7 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.MapHealthChecks("/health");
+app.MapCategoryEndpoints();
 app.MapTransactionEndpoints();
 
 app.Run();

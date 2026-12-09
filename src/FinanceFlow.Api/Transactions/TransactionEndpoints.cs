@@ -1,3 +1,4 @@
+using FinanceFlow.Application;
 using FinanceFlow.Application.Transactions;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -18,8 +19,10 @@ internal static class TransactionEndpoints
             .WithName("CreateTransaction")
             .WithSummary("Create a transaction")
             .WithDescription(
-                "Validates and stores a new transaction. Returns 201 with the created transaction and a "
-                + "Location header, or 400 with a validation Problem Details listing every invalid field.");
+                "Validates and stores a new transaction, optionally in an existing category (categoryId). Returns "
+                + "201 with the created transaction and a Location header, 400 with a validation Problem Details "
+                + "listing every invalid field, or 404 when categoryId does not match a category.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapGet("/{id:guid}", GetByIdAsync)
             .WithName("GetTransactionById")
@@ -38,20 +41,19 @@ internal static class TransactionEndpoints
         return app;
     }
 
-    private static async Task<Results<Created<TransactionResponse>, ValidationProblem>> CreateAsync(
+    private static async Task<Results<Created<TransactionResponse>, ValidationProblem, ProblemHttpResult>> CreateAsync(
         [FromBody] CreateTransactionRequest request,
         TransactionService service,
         CancellationToken cancellationToken)
     {
         var result = await service.CreateAsync(request, cancellationToken);
 
-        if (!result.IsValid)
+        return result.Status switch
         {
-            return TypedResults.ValidationProblem(result.Errors);
-        }
-
-        var transaction = result.Value!;
-        return TypedResults.Created($"/transactions/{transaction.Id}", transaction);
+            ResultStatus.Success => TypedResults.Created($"/transactions/{result.Value!.Id}", result.Value),
+            ResultStatus.Invalid => result.ToValidationProblem(),
+            _ => result.ToProblem(),
+        };
     }
 
     private static async Task<Results<Ok<TransactionResponse>, ProblemHttpResult>> GetByIdAsync(
@@ -77,8 +79,8 @@ internal static class TransactionEndpoints
     {
         var result = await service.ListAsync(page, pageSize, cancellationToken);
 
-        return result.IsValid
+        return result.IsSuccess
             ? TypedResults.Ok(result.Value!)
-            : TypedResults.ValidationProblem(result.Errors);
+            : result.ToValidationProblem();
     }
 }

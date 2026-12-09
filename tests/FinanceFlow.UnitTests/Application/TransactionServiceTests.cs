@@ -1,3 +1,4 @@
+using FinanceFlow.Application;
 using FinanceFlow.Application.Transactions;
 using FinanceFlow.Domain.Transactions;
 
@@ -8,31 +9,83 @@ public class TransactionServiceTests
     private static readonly DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
 
     private readonly InMemoryTransactionRepository _repository = new();
+    private readonly InMemoryCategoryRepository _categories = new();
     private readonly TransactionService _service;
 
     public TransactionServiceTests()
     {
-        _service = new TransactionService(_repository, new FixedTimeProvider(Now));
+        _service = new TransactionService(_repository, _categories, new FixedTimeProvider(Now));
     }
 
     [Fact]
     public async Task CreateAsync_WithValidRequest_SavesAndReturnsTransaction()
     {
-        var request = new CreateTransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), "Food");
+        var category = _categories.Seed("Food");
+        var request = new CreateTransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), category.Id);
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
-        Assert.True(result.IsValid);
+        Assert.True(result.IsSuccess);
         var response = result.Value!;
         Assert.Equal("Groceries", response.Description);
         Assert.Equal(150.75m, response.Amount);
         Assert.Equal("BRL", response.Currency);
         Assert.Equal(new DateOnly(2026, 12, 1), response.TransactionDate);
-        Assert.Equal("Food", response.Category);
+        Assert.Equal(category.Id, response.CategoryId);
+        Assert.Equal("Food", response.CategoryName);
         Assert.Equal(Now, response.CreatedAt);
 
         var saved = Assert.Single(_repository.Items);
         Assert.Equal(response.Id, saved.Id);
+        Assert.Equal(category.Id, saved.CategoryId);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithoutCategory_ReturnsNullCategory()
+    {
+        var request = new CreateTransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), null);
+
+        var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(result.Value!.CategoryId);
+        Assert.Null(result.Value.CategoryName);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithUnknownCategory_ReturnsNotFoundAndSavesNothing()
+    {
+        var unknownId = Guid.NewGuid();
+        var request = new CreateTransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), unknownId);
+
+        var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.NotFound, result.Status);
+        Assert.Equal("Category not found", result.Title);
+        Assert.Contains(unknownId.ToString(), result.Detail, StringComparison.Ordinal);
+        Assert.Empty(_repository.Items);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithInvalidValuesAndUnknownCategory_ReportsValidationFirst()
+    {
+        var request = new CreateTransactionRequest("", 1200m, "BRL", new DateOnly(2026, 12, 1), Guid.NewGuid());
+
+        var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.Invalid, result.Status);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenCategoryIsDeletedBeforeInsert_ReturnsNotFound()
+    {
+        var category = _categories.Seed("Food");
+        _repository.ConflictOnNextAdd = PersistenceConflict.CategoryNotFound;
+        var request = new CreateTransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), category.Id);
+
+        var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.NotFound, result.Status);
     }
 
     [Fact]
@@ -42,7 +95,7 @@ public class TransactionServiceTests
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
-        Assert.False(result.IsValid);
+        Assert.False(result.IsSuccess);
         Assert.Equal(["Description is required."], result.Errors["description"]);
         Assert.Equal(["Amount is required."], result.Errors["amount"]);
         Assert.Equal(["Currency is required."], result.Errors["currency"]);
@@ -57,7 +110,7 @@ public class TransactionServiceTests
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
-        Assert.False(result.IsValid);
+        Assert.False(result.IsSuccess);
         Assert.Equal(["amount", "currency"], result.Errors.Keys.Order(StringComparer.Ordinal));
         Assert.Empty(_repository.Items);
     }
@@ -88,7 +141,7 @@ public class TransactionServiceTests
 
         var result = await _service.ListAsync(null, null, TestContext.Current.CancellationToken);
 
-        Assert.True(result.IsValid);
+        Assert.True(result.IsSuccess);
         Assert.Equal(1, result.Value!.Page);
         Assert.Equal(TransactionService.DefaultPageSize, result.Value.PageSize);
         Assert.Single(result.Value.Items);
@@ -121,7 +174,7 @@ public class TransactionServiceTests
     {
         var result = await _service.ListAsync(page, pageSize, TestContext.Current.CancellationToken);
 
-        Assert.False(result.IsValid);
+        Assert.False(result.IsSuccess);
         Assert.Contains(field, result.Errors.Keys);
     }
 
@@ -135,7 +188,7 @@ public class TransactionServiceTests
 
         var result = await _service.ListAsync(5, 2, TestContext.Current.CancellationToken);
 
-        Assert.True(result.IsValid);
+        Assert.True(result.IsSuccess);
         var page = result.Value!;
         Assert.Empty(page.Items);
         Assert.Equal(5, page.Page);
@@ -156,7 +209,7 @@ public class TransactionServiceTests
 
         var result = await _service.ListAsync(pageNumber, pageSize, TestContext.Current.CancellationToken);
 
-        Assert.True(result.IsValid);
+        Assert.True(result.IsSuccess);
         var page = result.Value!;
         Assert.Empty(page.Items);
         Assert.Equal(pageNumber, page.Page);
@@ -179,11 +232,6 @@ public class TransactionServiceTests
         Assert.Equal(expected, TransactionService.CalculateSkip(page, pageSize));
     }
 
-    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
-
     /// <summary>
     /// Keeps transactions in a list. Mirrors the ordering of the real repository: newest date first.
     /// </summary>
@@ -194,6 +242,9 @@ public class TransactionServiceTests
         /// <summary>The offset received by the last <see cref="ListAsync"/> call.</summary>
         public int LastSkip { get; private set; }
 
+        /// <summary>When set, the next <see cref="AddAsync"/> throws this conflict, as the database would.</summary>
+        public PersistenceConflict? ConflictOnNextAdd { get; set; }
+
         public Transaction Seed(string description, DateOnly date)
         {
             var transaction = Transaction.Create(description, 10m, "BRL", date, null, Now);
@@ -203,6 +254,12 @@ public class TransactionServiceTests
 
         public Task AddAsync(Transaction transaction, CancellationToken cancellationToken)
         {
+            if (ConflictOnNextAdd is { } conflict)
+            {
+                ConflictOnNextAdd = null;
+                throw new PersistenceConflictException(conflict);
+            }
+
             Items.Add(transaction);
             return Task.CompletedTask;
         }

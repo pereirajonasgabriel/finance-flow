@@ -1,5 +1,6 @@
 using System.Globalization;
 using FinanceFlow.Domain;
+using FinanceFlow.Domain.Categories;
 using FinanceFlow.Domain.Transactions;
 
 namespace FinanceFlow.UnitTests.Domain;
@@ -12,14 +13,16 @@ public class TransactionTests
     [Fact]
     public void Create_WithValidValues_SetsAllProperties()
     {
-        var transaction = Transaction.Create("Groceries", 150.75m, "BRL", TransactionDate, "Food", CreatedAt);
+        var category = Category.Create("Food", CreatedAt);
+
+        var transaction = Transaction.Create("Groceries", 150.75m, "BRL", TransactionDate, category, CreatedAt);
 
         Assert.NotEqual(Guid.Empty, transaction.Id);
         Assert.Equal("Groceries", transaction.Description);
         Assert.Equal(150.75m, transaction.Amount);
         Assert.Equal("BRL", transaction.Currency);
         Assert.Equal(TransactionDate, transaction.TransactionDate);
-        Assert.Equal("Food", transaction.Category);
+        Assert.Equal(category.Id, transaction.CategoryId);
         Assert.Equal(CreatedAt, transaction.CreatedAt);
     }
 
@@ -106,40 +109,39 @@ public class TransactionTests
         Assert.Contains("currency", exception.Errors.Keys);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Create_WithBlankCategory_StoresNull(string? category)
+    [Fact]
+    public void Create_WithoutCategory_HasNoCategory()
     {
-        var transaction = Create(category: category);
+        var transaction = Create(category: null);
 
+        Assert.Null(transaction.CategoryId);
         Assert.Null(transaction.Category);
     }
 
     [Fact]
-    public void Create_WithTooLongCategory_Throws()
+    public void Create_WithCategory_SetsForeignKeyAndNavigation()
     {
-        var category = new string('a', Transaction.CategoryMaxLength + 1);
+        var category = Category.Create("Food", CreatedAt);
 
-        var exception = Assert.Throws<DomainValidationException>(() => Create(category: category));
+        var transaction = Create(category: category);
 
-        Assert.Contains("category", exception.Errors.Keys);
+        Assert.Equal(category.Id, transaction.CategoryId);
+        Assert.Same(category, transaction.Category);
     }
 
     [Fact]
     public void Create_WithSeveralInvalidValues_ReportsEveryViolation()
     {
         var exception = Assert.Throws<DomainValidationException>(
-            () => Create(description: " ", amount: 0m, currency: "x", category: new string('a', Transaction.CategoryMaxLength + 1)));
+            () => Create(description: " ", amount: 0m, currency: "x"));
 
-        Assert.Equal(["amount", "category", "currency", "description"], exception.Errors.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["amount", "currency", "description"], exception.Errors.Keys.Order(StringComparer.Ordinal));
     }
 
     [Fact]
     public void Validate_WithValidValues_ReturnsNoErrors()
     {
-        var errors = Transaction.Validate("Rent", 1200m, "BRL", category: null);
+        var errors = Transaction.Validate("Rent", 1200m, "BRL");
 
         Assert.Empty(errors);
     }
@@ -148,6 +150,6 @@ public class TransactionTests
         string description = "Groceries",
         decimal amount = 100m,
         string currency = "BRL",
-        string? category = "Food") =>
+        Category? category = null) =>
         Transaction.Create(description, amount, currency, TransactionDate, category, CreatedAt);
 }

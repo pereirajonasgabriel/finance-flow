@@ -3,7 +3,7 @@
 FinanceFlow is a personal finance application built as a **.NET 10 modular monolith**.
 It currently contains the solution structure, an ASP.NET Core Web API with a health endpoint
 and an OpenAPI document, the `Transaction` domain model, PostgreSQL persistence with EF Core,
-REST endpoints to create, get and list transactions, and unit and integration tests.
+REST endpoints for transactions and their categories, and unit and integration tests.
 
 ## Solution structure
 
@@ -106,7 +106,10 @@ Environment variables take precedence over user secrets.
 dotnet ef database update --project src/FinanceFlow.Infrastructure --startup-project src/FinanceFlow.Api
 ```
 
-This creates the `transactions` table. Run it again whenever new migrations are added.
+This creates the `transactions` and `categories` tables. Run it again whenever new migrations are added.
+
+The `AddCategories` migration turns the old free-text `category` values into categories: one per
+distinct non-empty name, ignoring letter casing and surrounding spaces, linked to the same transactions.
 
 To create a new migration after changing the model:
 
@@ -126,32 +129,57 @@ dotnet run --project src/FinanceFlow.Api
 The API listens on `http://localhost:5080` by default (`--launch-profile https` also
 listens on `https://localhost:7080`).
 
-| Endpoint                   | Description                                                       |
-| -------------------------- | ----------------------------------------------------------------- |
-| `GET /health`              | Health check. Returns `200 OK` with body `Healthy`.               |
-| `GET /openapi/v1.json`     | OpenAPI document (Development environment only).                  |
-| `POST /transactions`       | Create a transaction. `201` with the transaction, or `400`.       |
-| `GET /transactions/{id}`   | Get a transaction by id. `200`, or `404` when it does not exist.  |
-| `GET /transactions`        | List transactions, newest first, one page at a time.              |
+| Endpoint                     | Description                                                          |
+| ---------------------------- | -------------------------------------------------------------------- |
+| `GET /health`                | Health check. Returns `200 OK` with body `Healthy`.                  |
+| `GET /openapi/v1.json`       | OpenAPI document (Development environment only).                     |
+| `POST /categories`           | Create a category. `201`, `400`, or `409` when the name exists.      |
+| `GET /categories`            | List every category, alphabetically.                                 |
+| `GET /categories/{id}`       | Get a category. `200`, or `404`.                                     |
+| `PUT /categories/{id}`       | Rename a category. `200`, `400`, `404`, or `409` for a taken name.   |
+| `DELETE /categories/{id}`    | Delete an unused category. `204`, `404`, or `409` while in use.      |
+| `POST /transactions`         | Create a transaction. `201`, `400`, or `404` for an unknown category. |
+| `GET /transactions/{id}`     | Get a transaction by id. `200`, or `404` when it does not exist.     |
+| `GET /transactions`          | List transactions, newest first, one page at a time.                 |
+
+### Categories
+
+Create a category:
+
+```bash
+curl -i -X POST http://localhost:5080/categories \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Groceries"}'
+```
+
+- `name` is required, at most 100 characters, and surrounding spaces are removed.
+- Names are unique **ignoring letter casing**: with "Groceries" stored, creating "groceries" returns
+  `409 Conflict`. PostgreSQL enforces this with a case-insensitive unique index, so it holds even for
+  concurrent requests.
+- Renaming (`PUT /categories/{id}` with `{"name":"..."}`) is reflected immediately in every transaction
+  of that category. Changing only the casing of the current name (for example "food" to "Food") is allowed.
+- A category used by at least one transaction cannot be deleted: `DELETE` returns `409 Conflict`.
 
 ### Transactions
 
-Create a transaction:
+Create a transaction, optionally in an existing category:
 
 ```bash
-curl -i -X POST http://localhost:5080/transactions \n  -H "Content-Type: application/json" \n  -d '{"description":"Groceries","amount":150.75,"currency":"BRL","transactionDate":"2026-12-01","category":"Food"}'
+curl -i -X POST http://localhost:5080/transactions \
+  -H "Content-Type: application/json" \
+  -d '{"description":"Groceries","amount":150.75,"currency":"BRL","transactionDate":"2026-12-01","categoryId":"<category id>"}'
 ```
 
-| Field             | Rules                                                          |
-| ----------------- | -------------------------------------------------------------- |
-| `description`     | Required, at most 200 characters (surrounding spaces removed). |
-| `amount`          | Required, greater than zero, at most 2 decimal places.         |
-| `currency`        | Required, three-letter ISO 4217 code; stored in upper case.    |
-| `transactionDate` | Required, `yyyy-MM-dd`.                                        |
-| `category`        | Optional, at most 100 characters.                              |
+| Field             | Rules                                                                  |
+| ----------------- | ---------------------------------------------------------------------- |
+| `description`     | Required, at most 200 characters (surrounding spaces removed).         |
+| `amount`          | Required, greater than zero, at most 2 decimal places.                 |
+| `currency`        | Required, three-letter ISO 4217 code; stored in upper case.            |
+| `transactionDate` | Required, `yyyy-MM-dd`.                                                |
+| `categoryId`      | Optional id of an existing category; omit or `null` for no category.  |
 
-The response is `201 Created` with the transaction (including `id` and `createdAt`) and a
-`Location` header pointing to it.
+The response is `201 Created` with the transaction (including `id`, `createdAt`, `categoryId` and
+`categoryName`) and a `Location` header pointing to it. An unknown `categoryId` returns `404 Not Found`.
 
 List transactions with `GET /transactions?page=1&pageSize=20`. `page` starts at 1 (default 1) and
 `pageSize` goes from 1 to 100 (default 20). The response contains `items`, `page`, `pageSize`,
@@ -161,7 +189,8 @@ Errors use [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) (`applicati
 
 - `400 Bad Request`: invalid values (the `errors` object lists every invalid field), malformed JSON,
   a missing body, or `page`/`pageSize` out of range.
-- `404 Not Found`: no transaction with that id.
+- `404 Not Found`: no transaction or category with that id.
+- `409 Conflict`: a category name that already exists, or deleting a category that is in use.
 
 The OpenAPI document at `/openapi/v1.json` describes every endpoint, field and response.
 
@@ -170,6 +199,7 @@ Quick check:
 ```bash
 curl http://localhost:5080/health
 curl http://localhost:5080/openapi/v1.json
+curl http://localhost:5080/categories
 curl http://localhost:5080/transactions
 ```
 
