@@ -5,3 +5,39 @@ GET {{baseUrl}}/health
 ###
 
 GET {{baseUrl}}/openapi/v1.json
+
+###
+
+# Create a transaction
+POST {{baseUrl}}/transactions
+Content-Type: application/json
+
+{
+  "description": "Groceries",
+  "amount": 150.75,
+  "currency": "BRL",
+  "transactionDate": "2026-12-01",
+  "category": "Food"
+}
+
+###
+
+# Invalid transaction: returns 400 with every invalid field
+POST {{baseUrl}}/transactions
+Content-Type: application/json
+
+{
+  "description": "",
+  "amount": -1,
+  "currency": "R$"
+}
+
+###
+
+# Get a transaction by id (replace with an id returned above)
+GET {{baseUrl}}/transactions/00000000-0000-0000-0000-000000000000
+
+###
+
+# List transactions
+GET {{baseUrl}}/transactions?page=1&pageSize=20

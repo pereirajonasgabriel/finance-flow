@@ -67,7 +67,7 @@ public sealed class Transaction
     /// <param name="transactionDate">The day the transaction happened.</param>
     /// <param name="category">Optional; blank values are stored as <see langword="null"/>.</param>
     /// <param name="createdAt">When the transaction is being recorded; stored in UTC.</param>
-    /// <exception cref="ArgumentException">An argument breaks one of the invariants.</exception>
+    /// <exception cref="DomainValidationException">One or more arguments break the invariants.</exception>
     public static Transaction Create(
         string description,
         decimal amount,
@@ -76,78 +76,78 @@ public sealed class Transaction
         string? category,
         DateTimeOffset createdAt)
     {
+        var errors = Validate(description, amount, currency, category);
+
+        if (errors.Count > 0)
+        {
+            throw new DomainValidationException(errors);
+        }
+
         return new Transaction(
             Guid.CreateVersion7(createdAt),
-            NormalizeDescription(description),
-            ValidateAmount(amount),
+            description.Trim(),
+            amount,
             NormalizeCurrency(currency),
             transactionDate,
             NormalizeCategory(category),
             createdAt.ToUniversalTime());
     }
 
-    private static string NormalizeDescription(string description)
+    /// <summary>
+    /// Checks the values against the invariants without creating a transaction.
+    /// </summary>
+    /// <returns>
+    /// Every violation, keyed by argument name (<c>description</c>, <c>amount</c>, <c>currency</c>,
+    /// <c>category</c>); empty when the values are valid.
+    /// </returns>
+    public static IReadOnlyDictionary<string, string> Validate(
+        string? description,
+        decimal amount,
+        string? currency,
+        string? category)
     {
-        var trimmed = description?.Trim();
+        var errors = new Dictionary<string, string>();
 
-        if (string.IsNullOrEmpty(trimmed))
+        var trimmedDescription = description?.Trim();
+        if (string.IsNullOrEmpty(trimmedDescription))
         {
-            throw new ArgumentException("Description is required.", nameof(description));
+            errors[nameof(description)] = "Description is required.";
+        }
+        else if (trimmedDescription.Length > DescriptionMaxLength)
+        {
+            errors[nameof(description)] = $"Description must be at most {DescriptionMaxLength} characters.";
         }
 
-        if (trimmed.Length > DescriptionMaxLength)
-        {
-            throw new ArgumentException(
-                $"Description must be at most {DescriptionMaxLength} characters.", nameof(description));
-        }
-
-        return trimmed;
-    }
-
-    private static decimal ValidateAmount(decimal amount)
-    {
         if (amount <= 0)
         {
-            throw new ArgumentException("Amount must be greater than zero.", nameof(amount));
+            errors[nameof(amount)] = "Amount must be greater than zero.";
         }
-
-        if (decimal.Round(amount, AmountMaxDecimalPlaces) != amount)
+        else if (decimal.Round(amount, AmountMaxDecimalPlaces) != amount)
         {
-            throw new ArgumentException(
-                $"Amount must have at most {AmountMaxDecimalPlaces} decimal places.", nameof(amount));
+            errors[nameof(amount)] = $"Amount must have at most {AmountMaxDecimalPlaces} decimal places.";
         }
 
-        return amount;
+        var code = NormalizeCurrency(currency);
+        if (code.Length != CurrencyCodeLength || !code.All(char.IsAsciiLetterUpper))
+        {
+            errors[nameof(currency)] = "Currency must be a three-letter ISO 4217 code, such as \"BRL\" or \"USD\".";
+        }
+
+        if (NormalizeCategory(category)?.Length > CategoryMaxLength)
+        {
+            errors[nameof(category)] = $"Category must be at most {CategoryMaxLength} characters.";
+        }
+
+        return errors;
     }
 
-    private static string NormalizeCurrency(string currency)
-    {
-        var code = currency?.Trim().ToUpperInvariant();
-
-        if (code is null || code.Length != CurrencyCodeLength || !code.All(char.IsAsciiLetterUpper))
-        {
-            throw new ArgumentException(
-                "Currency must be a three-letter ISO 4217 code, such as \"BRL\" or \"USD\".", nameof(currency));
-        }
-
-        return code;
-    }
+    private static string NormalizeCurrency(string? currency) =>
+        currency?.Trim().ToUpperInvariant() ?? string.Empty;
 
     private static string? NormalizeCategory(string? category)
     {
         var trimmed = category?.Trim();
 
-        if (string.IsNullOrEmpty(trimmed))
-        {
-            return null;
-        }
-
-        if (trimmed.Length > CategoryMaxLength)
-        {
-            throw new ArgumentException(
-                $"Category must be at most {CategoryMaxLength} characters.", nameof(category));
-        }
-
-        return trimmed;
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }
 }

@@ -1,3 +1,4 @@
+using FinanceFlow.Application.Transactions;
 using FinanceFlow.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -32,6 +33,7 @@ public static class DependencyInjection
         }
 
         services.AddDbContext<FinanceFlowDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddScoped<ITransactionRepository, TransactionRepository>();
 
         return services;
     }
