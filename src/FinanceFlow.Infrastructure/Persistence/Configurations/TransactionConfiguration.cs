@@ -9,6 +9,9 @@ namespace FinanceFlow.Infrastructure.Persistence.Configurations;
 /// </summary>
 internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transaction>
 {
+    /// <summary>Foreign key from <c>transactions.category_id</c> to <c>categories.id</c>.</summary>
+    public const string CategoryForeignKey = "fk_transactions_categories_category_id";
+
     public void Configure(EntityTypeBuilder<Transaction> builder)
     {
         builder.ToTable("transactions");
@@ -40,9 +43,19 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
             .HasColumnName("transaction_date")
             .IsRequired();
 
-        builder.Property(transaction => transaction.Category)
-            .HasColumnName("category")
-            .HasMaxLength(Transaction.CategoryMaxLength);
+        builder.Property(transaction => transaction.CategoryId)
+            .HasColumnName("category_id");
+
+        // One category has many transactions. The navigation exists only on Transaction (unidirectional).
+        // Restrict: the database refuses to delete a category that transactions still reference.
+        builder.HasOne(transaction => transaction.Category)
+            .WithMany()
+            .HasForeignKey(transaction => transaction.CategoryId)
+            .HasConstraintName(CategoryForeignKey)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(transaction => transaction.CategoryId)
+            .HasDatabaseName("ix_transactions_category_id");
 
         builder.Property(transaction => transaction.CreatedAt)
             .HasColumnName("created_at")

@@ -6,9 +6,56 @@ GET {{baseUrl}}/health
 
 GET {{baseUrl}}/openapi/v1.json
 
+### Categories
+
+# Create a category (returns 201 with its id)
+POST {{baseUrl}}/categories
+Content-Type: application/json
+
+{
+  "name": "Groceries"
+}
+
 ###
 
-# Create a transaction
+# Same name in another casing: returns 409
+POST {{baseUrl}}/categories
+Content-Type: application/json
+
+{
+  "name": "GROCERIES"
+}
+
+###
+
+# List categories alphabetically
+GET {{baseUrl}}/categories
+
+###
+
+# Get a category by id (replace with an id returned above)
+@categoryId = 00000000-0000-0000-0000-000000000000
+
+GET {{baseUrl}}/categories/{{categoryId}}
+
+###
+
+# Rename a category; its transactions show the new name
+PUT {{baseUrl}}/categories/{{categoryId}}
+Content-Type: application/json
+
+{
+  "name": "Supermarket"
+}
+
+###
+
+# Delete a category: 204 when unused, 409 while transactions use it
+DELETE {{baseUrl}}/categories/{{categoryId}}
+
+### Transactions
+
+# Create a transaction in a category
 POST {{baseUrl}}/transactions
 Content-Type: application/json
 
@@ -17,7 +64,20 @@ Content-Type: application/json
   "amount": 150.75,
   "currency": "BRL",
   "transactionDate": "2026-12-01",
-  "category": "Food"
+  "categoryId": "{{categoryId}}"
+}
+
+###
+
+# Create a transaction without a category
+POST {{baseUrl}}/transactions
+Content-Type: application/json
+
+{
+  "description": "Cash withdrawal",
+  "amount": 200,
+  "currency": "BRL",
+  "transactionDate": "2026-12-02"
 }
 
 ###

@@ -1,3 +1,5 @@
+using FinanceFlow.Domain.Categories;
+
 namespace FinanceFlow.Domain.Transactions;
 
 /// <summary>
@@ -6,14 +8,13 @@ namespace FinanceFlow.Domain.Transactions;
 /// <remarks>
 /// Instances can only be created through <see cref="Create"/>, which enforces the invariants,
 /// so a <see cref="Transaction"/> is always valid once it exists.
+/// A transaction belongs to at most one <see cref="Categories.Category"/>; a category can be shared by
+/// many transactions (a one-to-many relationship).
 /// </remarks>
 public sealed class Transaction
 {
     /// <summary>Maximum length of <see cref="Description"/>.</summary>
     public const int DescriptionMaxLength = 200;
-
-    /// <summary>Maximum length of <see cref="Category"/>.</summary>
-    public const int CategoryMaxLength = 100;
 
     /// <summary>Length of an ISO 4217 currency code, such as "BRL" or "USD".</summary>
     public const int CurrencyCodeLength = 3;
@@ -21,13 +22,20 @@ public sealed class Transaction
     /// <summary>Maximum number of decimal places allowed in <see cref="Amount"/>.</summary>
     public const int AmountMaxDecimalPlaces = 2;
 
+    // Used by EF Core when loading from the database.
+    private Transaction()
+    {
+        Description = string.Empty;
+        Currency = string.Empty;
+    }
+
     private Transaction(
         Guid id,
         string description,
         decimal amount,
         string currency,
         DateOnly transactionDate,
-        string? category,
+        Category? category,
         DateTimeOffset createdAt)
     {
         Id = id;
@@ -36,6 +44,7 @@ public sealed class Transaction
         Currency = currency;
         TransactionDate = transactionDate;
         Category = category;
+        CategoryId = category?.Id;
         CreatedAt = createdAt;
     }
 
@@ -52,8 +61,11 @@ public sealed class Transaction
     /// <summary>The day the transaction happened.</summary>
     public DateOnly TransactionDate { get; private set; }
 
-    /// <summary>Optional free-text category, such as "Groceries".</summary>
-    public string? Category { get; private set; }
+    /// <summary>Id of the category, or <see langword="null"/> when the transaction has none (the foreign key).</summary>
+    public Guid? CategoryId { get; private set; }
+
+    /// <summary>The category, when loaded (the navigation property).</summary>
+    public Category? Category { get; private set; }
 
     /// <summary>When the transaction was recorded, in UTC.</summary>
     public DateTimeOffset CreatedAt { get; private set; }
@@ -65,7 +77,7 @@ public sealed class Transaction
     /// <param name="amount">Must be greater than zero, with at most two decimal places.</param>
     /// <param name="currency">A three-letter currency code; it is stored in upper case.</param>
     /// <param name="transactionDate">The day the transaction happened.</param>
-    /// <param name="category">Optional; blank values are stored as <see langword="null"/>.</param>
+    /// <param name="category">An existing category, or <see langword="null"/> for none.</param>
     /// <param name="createdAt">When the transaction is being recorded; stored in UTC.</param>
     /// <exception cref="DomainValidationException">One or more arguments break the invariants.</exception>
     public static Transaction Create(
@@ -73,10 +85,10 @@ public sealed class Transaction
         decimal amount,
         string currency,
         DateOnly transactionDate,
-        string? category,
+        Category? category,
         DateTimeOffset createdAt)
     {
-        var errors = Validate(description, amount, currency, category);
+        var errors = Validate(description, amount, currency);
 
         if (errors.Count > 0)
         {
@@ -89,7 +101,7 @@ public sealed class Transaction
             amount,
             NormalizeCurrency(currency),
             transactionDate,
-            NormalizeCategory(category),
+            category,
             createdAt.ToUniversalTime());
     }
 
@@ -97,14 +109,13 @@ public sealed class Transaction
     /// Checks the values against the invariants without creating a transaction.
     /// </summary>
     /// <returns>
-    /// Every violation, keyed by argument name (<c>description</c>, <c>amount</c>, <c>currency</c>,
-    /// <c>category</c>); empty when the values are valid.
+    /// Every violation, keyed by argument name (<c>description</c>, <c>amount</c>, <c>currency</c>);
+    /// empty when the values are valid.
     /// </returns>
     public static IReadOnlyDictionary<string, string> Validate(
         string? description,
         decimal amount,
-        string? currency,
-        string? category)
+        string? currency)
     {
         var errors = new Dictionary<string, string>();
 
@@ -133,21 +144,9 @@ public sealed class Transaction
             errors[nameof(currency)] = "Currency must be a three-letter ISO 4217 code, such as \"BRL\" or \"USD\".";
         }
 
-        if (NormalizeCategory(category)?.Length > CategoryMaxLength)
-        {
-            errors[nameof(category)] = $"Category must be at most {CategoryMaxLength} characters.";
-        }
-
         return errors;
     }
 
     private static string NormalizeCurrency(string? currency) =>
         currency?.Trim().ToUpperInvariant() ?? string.Empty;
-
-    private static string? NormalizeCategory(string? category)
-    {
-        var trimmed = category?.Trim();
-
-        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
-    }
 }

@@ -22,7 +22,7 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
     [Fact]
     public async Task Post_WithValidBody_Returns201AndPersistsTransaction()
     {
-        var request = new CreateTransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), "Food");
+        var request = new CreateTransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), null);
 
         var response = await _client.PostAsJsonAsync("/transactions", request, CancellationToken);
 
@@ -37,7 +37,7 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
         var saved = await scope.ServiceProvider.GetRequiredService<FinanceFlowDbContext>()
             .Transactions.SingleAsync(transaction => transaction.Id == created.Id, CancellationToken);
         Assert.Equal(150.75m, saved.Amount);
-        Assert.Equal("Food", saved.Category);
+        Assert.Null(saved.CategoryId);
     }
 
     [Fact]
@@ -55,7 +55,8 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
         Assert.Equal(created!.Id, fetched.Id);
         Assert.Equal("Rent", fetched.Description);
         Assert.Equal(1200m, fetched.Amount);
-        Assert.Null(fetched.Category);
+        Assert.Null(fetched.CategoryId);
+        Assert.Null(fetched.CategoryName);
     }
 
     [Fact]
@@ -162,5 +163,8 @@ public class TransactionEndpointsTests(FinanceFlowApiFactory factory)
         Assert.Contains("\"/transactions\"", document, StringComparison.Ordinal);
         Assert.Contains("\"/transactions/{id}\"", document, StringComparison.Ordinal);
         Assert.Contains("\"CreateTransactionRequest\"", document, StringComparison.Ordinal);
+        Assert.Contains("\"/categories\"", document, StringComparison.Ordinal);
+        Assert.Contains("\"/categories/{id}\"", document, StringComparison.Ordinal);
+        Assert.Contains("\"CategoryRequest\"", document, StringComparison.Ordinal);
     }
 }
