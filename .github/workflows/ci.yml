@@ -1,0 +1,51 @@
+# Continuous integration: restore, build and test every pull request to main and every push to main.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Read-only access to the repository is all the workflow needs: it checks out code and runs tests.
+permissions:
+  contents: read
+
+# A newer push to the same pull request or branch cancels the run that is still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # Installs the SDK that global.json asks for (10.0.100, rolling forward to the latest 10.0 feature band).
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore dependencies
+        run: dotnet restore FinanceFlow.slnx
+
+      - name: Build (Release)
+        run: dotnet build FinanceFlow.slnx --configuration Release --no-restore
+
+      - name: Run unit tests
+        run: dotnet test --project tests/FinanceFlow.UnitTests --configuration Release --no-build
+
+      # Testcontainers starts a disposable postgres:18-alpine container on the runner's Docker daemon
+      # and removes it when the tests finish. No database service or secrets are needed.
+      - name: Run integration tests (PostgreSQL via Testcontainers)
+        run: dotnet test --project tests/FinanceFlow.IntegrationTests --configuration Release --no-build
