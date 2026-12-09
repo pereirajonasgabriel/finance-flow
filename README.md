@@ -3,7 +3,7 @@
 FinanceFlow is a personal finance application built as a **.NET 10 modular monolith**.
 It currently contains the solution structure, an ASP.NET Core Web API with a health endpoint
 and an OpenAPI document, the `Transaction` domain model, PostgreSQL persistence with EF Core,
-and a unit test project.
+REST endpoints to create, get and list transactions, and unit and integration tests.
 
 ## Solution structure
 
@@ -15,6 +15,7 @@ FinanceFlow.slnx
 │   ├── FinanceFlow.Domain           Domain entities and business rules
 │   └── FinanceFlow.Infrastructure   Infrastructure integrations (EF Core + PostgreSQL)
 ├── tests/
+│   ├── FinanceFlow.IntegrationTests HTTP + PostgreSQL integration tests
 │   └── FinanceFlow.UnitTests        Unit tests
 ├── compose.yaml                     Local PostgreSQL for development
 └── .env.example                     Template for local database credentials
@@ -118,7 +119,6 @@ dotnet ef migrations add <MigrationName> --project src/FinanceFlow.Infrastructur
 The API needs the connection string from the previous section; without it, it stops at
 startup with a message explaining how to set it.
 
-
 ```bash
 dotnet run --project src/FinanceFlow.Api
 ```
@@ -126,23 +126,71 @@ dotnet run --project src/FinanceFlow.Api
 The API listens on `http://localhost:5080` by default (`--launch-profile https` also
 listens on `https://localhost:7080`).
 
-| Endpoint                | Description                                        |
-| ----------------------- | -------------------------------------------------- |
-| `GET /health`           | Health check. Returns `200 OK` with body `Healthy`. |
-| `GET /openapi/v1.json`  | OpenAPI document (Development environment only).   |
+| Endpoint                   | Description                                                       |
+| -------------------------- | ----------------------------------------------------------------- |
+| `GET /health`              | Health check. Returns `200 OK` with body `Healthy`.               |
+| `GET /openapi/v1.json`     | OpenAPI document (Development environment only).                  |
+| `POST /transactions`       | Create a transaction. `201` with the transaction, or `400`.       |
+| `GET /transactions/{id}`   | Get a transaction by id. `200`, or `404` when it does not exist.  |
+| `GET /transactions`        | List transactions, newest first, one page at a time.              |
+
+### Transactions
+
+Create a transaction:
+
+```bash
+curl -i -X POST http://localhost:5080/transactions \n  -H "Content-Type: application/json" \n  -d '{"description":"Groceries","amount":150.75,"currency":"BRL","transactionDate":"2026-12-01","category":"Food"}'
+```
+
+| Field             | Rules                                                          |
+| ----------------- | -------------------------------------------------------------- |
+| `description`     | Required, at most 200 characters (surrounding spaces removed). |
+| `amount`          | Required, greater than zero, at most 2 decimal places.         |
+| `currency`        | Required, three-letter ISO 4217 code; stored in upper case.    |
+| `transactionDate` | Required, `yyyy-MM-dd`.                                        |
+| `category`        | Optional, at most 100 characters.                              |
+
+The response is `201 Created` with the transaction (including `id` and `createdAt`) and a
+`Location` header pointing to it.
+
+List transactions with `GET /transactions?page=1&pageSize=20`. `page` starts at 1 (default 1) and
+`pageSize` goes from 1 to 100 (default 20). The response contains `items`, `page`, `pageSize`,
+`totalCount` and `totalPages`.
+
+Errors use [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) (`application/problem+json`):
+
+- `400 Bad Request`: invalid values (the `errors` object lists every invalid field), malformed JSON,
+  a missing body, or `page`/`pageSize` out of range.
+- `404 Not Found`: no transaction with that id.
+
+The OpenAPI document at `/openapi/v1.json` describes every endpoint, field and response.
 
 Quick check:
 
 ```bash
 curl http://localhost:5080/health
 curl http://localhost:5080/openapi/v1.json
+curl http://localhost:5080/transactions
 ```
 
-The file `src/FinanceFlow.Api/FinanceFlow.Api.http` contains the same requests for use in
+The file `src/FinanceFlow.Api/FinanceFlow.Api.http` contains ready-made requests for use in
 Visual Studio, Rider, or the VS Code REST Client extension.
 
 ## Run the tests
 
 ```bash
 dotnet test
+```
+
+- `FinanceFlow.UnitTests`: domain rules, application use cases (with an in-memory repository) and
+  the dependency direction between projects. No database needed.
+- `FinanceFlow.IntegrationTests`: call the real API over HTTP down to PostgreSQL. They start a
+  throwaway PostgreSQL container with [Testcontainers](https://dotnet.testcontainers.org/), so
+  **Docker must be running**; your local database from `compose.yaml` is not touched.
+
+To run only one kind:
+
+```bash
+dotnet test --project tests/FinanceFlow.UnitTests
+dotnet test --project tests/FinanceFlow.IntegrationTests
 ```

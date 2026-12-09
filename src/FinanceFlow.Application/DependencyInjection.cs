@@ -1,0 +1,19 @@
+using FinanceFlow.Application.Transactions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace FinanceFlow.Application;
+
+public static class DependencyInjection
+{
+    /// <summary>
+    /// Registers the application use cases.
+    /// </summary>
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<TransactionService>();
+
+        return services;
+    }
+}

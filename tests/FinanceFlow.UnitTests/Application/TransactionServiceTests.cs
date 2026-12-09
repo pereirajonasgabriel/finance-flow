@@ -1,0 +1,173 @@
+using FinanceFlow.Application.Transactions;
+using FinanceFlow.Domain.Transactions;
+
+namespace FinanceFlow.UnitTests.Application;
+
+public class TransactionServiceTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly InMemoryTransactionRepository _repository = new();
+    private readonly TransactionService _service;
+
+    public TransactionServiceTests()
+    {
+        _service = new TransactionService(_repository, new FixedTimeProvider(Now));
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithValidRequest_SavesAndReturnsTransaction()
+    {
+        var request = new CreateTransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), "Food");
+
+        var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid);
+        var response = result.Value!;
+        Assert.Equal("Groceries", response.Description);
+        Assert.Equal(150.75m, response.Amount);
+        Assert.Equal("BRL", response.Currency);
+        Assert.Equal(new DateOnly(2026, 12, 1), response.TransactionDate);
+        Assert.Equal("Food", response.Category);
+        Assert.Equal(Now, response.CreatedAt);
+
+        var saved = Assert.Single(_repository.Items);
+        Assert.Equal(response.Id, saved.Id);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithMissingFields_ReturnsRequiredErrorsAndSavesNothing()
+    {
+        var request = new CreateTransactionRequest(null, null, null, null, null);
+
+        var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(["Description is required."], result.Errors["description"]);
+        Assert.Equal(["Amount is required."], result.Errors["amount"]);
+        Assert.Equal(["Currency is required."], result.Errors["currency"]);
+        Assert.Equal(["Transaction date is required."], result.Errors["transactionDate"]);
+        Assert.Empty(_repository.Items);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithDomainViolations_ReturnsEveryError()
+    {
+        var request = new CreateTransactionRequest("Rent", -5m, "R$", new DateOnly(2026, 12, 1), null);
+
+        var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(["amount", "currency"], result.Errors.Keys.Order(StringComparer.Ordinal));
+        Assert.Empty(_repository.Items);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WhenTransactionExists_ReturnsIt()
+    {
+        var transaction = _repository.Seed("Rent", new DateOnly(2026, 12, 1));
+
+        var response = await _service.GetByIdAsync(transaction.Id, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(response);
+        Assert.Equal(transaction.Id, response.Id);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WhenTransactionDoesNotExist_ReturnsNull()
+    {
+        var response = await _service.GetByIdAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        Assert.Null(response);
+    }
+
+    [Fact]
+    public async Task ListAsync_WithoutParameters_UsesDefaults()
+    {
+        _repository.Seed("Rent", new DateOnly(2026, 12, 1));
+
+        var result = await _service.ListAsync(null, null, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(1, result.Value!.Page);
+        Assert.Equal(TransactionService.DefaultPageSize, result.Value.PageSize);
+        Assert.Single(result.Value.Items);
+    }
+
+    [Fact]
+    public async Task ListAsync_ReturnsRequestedPageAndTotals()
+    {
+        for (var day = 1; day <= 5; day++)
+        {
+            _repository.Seed($"Item {day}", new DateOnly(2026, 12, day));
+        }
+
+        var result = await _service.ListAsync(2, 2, TestContext.Current.CancellationToken);
+
+        var page = result.Value!;
+        Assert.Equal(2, page.Page);
+        Assert.Equal(2, page.PageSize);
+        Assert.Equal(5, page.TotalCount);
+        Assert.Equal(3, page.TotalPages);
+        Assert.Equal(["Item 3", "Item 2"], page.Items.Select(item => item.Description));
+    }
+
+    [Theory]
+    [InlineData(0, 10, "page")]
+    [InlineData(-1, 10, "page")]
+    [InlineData(1, 0, "pageSize")]
+    [InlineData(1, TransactionService.MaxPageSize + 1, "pageSize")]
+    public async Task ListAsync_WithOutOfRangeValues_ReturnsError(int page, int pageSize, string field)
+    {
+        var result = await _service.ListAsync(page, pageSize, TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(field, result.Errors.Keys);
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    /// <summary>
+    /// Keeps transactions in a list. Mirrors the ordering of the real repository: newest date first.
+    /// </summary>
+    private sealed class InMemoryTransactionRepository : ITransactionRepository
+    {
+        public List<Transaction> Items { get; } = [];
+
+        public Transaction Seed(string description, DateOnly date)
+        {
+            var transaction = Transaction.Create(description, 10m, "BRL", date, null, Now);
+            Items.Add(transaction);
+            return transaction;
+        }
+
+        public Task AddAsync(Transaction transaction, CancellationToken cancellationToken)
+        {
+            Items.Add(transaction);
+            return Task.CompletedTask;
+        }
+
+        public Task<Transaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult(Items.SingleOrDefault(transaction => transaction.Id == id));
+
+        public Task<(IReadOnlyList<Transaction> Items, int TotalCount)> ListAsync(
+            int skip,
+            int take,
+            CancellationToken cancellationToken)
+        {
+            IReadOnlyList<Transaction> page =
+            [
+                .. Items
+                    .OrderByDescending(transaction => transaction.TransactionDate)
+                    .ThenByDescending(transaction => transaction.Id)
+                    .Skip(skip)
+                    .Take(take),
+            ];
+
+            return Task.FromResult((page, Items.Count));
+        }
+    }
+}

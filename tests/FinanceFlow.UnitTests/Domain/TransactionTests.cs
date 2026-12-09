@@ -1,4 +1,5 @@
 using System.Globalization;
+using FinanceFlow.Domain;
 using FinanceFlow.Domain.Transactions;
 
 namespace FinanceFlow.UnitTests.Domain;
@@ -53,9 +54,9 @@ public class TransactionTests
     [InlineData("   ")]
     public void Create_WithMissingDescription_Throws(string? description)
     {
-        var exception = Assert.Throws<ArgumentException>(() => Create(description: description!));
+        var exception = Assert.Throws<DomainValidationException>(() => Create(description: description!));
 
-        Assert.Equal("description", exception.ParamName);
+        Assert.Contains("description", exception.Errors.Keys);
     }
 
     [Fact]
@@ -63,9 +64,9 @@ public class TransactionTests
     {
         var description = new string('a', Transaction.DescriptionMaxLength + 1);
 
-        var exception = Assert.Throws<ArgumentException>(() => Create(description: description));
+        var exception = Assert.Throws<DomainValidationException>(() => Create(description: description));
 
-        Assert.Equal("description", exception.ParamName);
+        Assert.Contains("description", exception.Errors.Keys);
     }
 
     [Theory]
@@ -76,9 +77,9 @@ public class TransactionTests
     {
         var value = decimal.Parse(amount, CultureInfo.InvariantCulture);
 
-        var exception = Assert.Throws<ArgumentException>(() => Create(amount: value));
+        var exception = Assert.Throws<DomainValidationException>(() => Create(amount: value));
 
-        Assert.Equal("amount", exception.ParamName);
+        Assert.Contains("amount", exception.Errors.Keys);
     }
 
     [Theory]
@@ -100,9 +101,9 @@ public class TransactionTests
     [InlineData("R$")]
     public void Create_WithInvalidCurrency_Throws(string? currency)
     {
-        var exception = Assert.Throws<ArgumentException>(() => Create(currency: currency!));
+        var exception = Assert.Throws<DomainValidationException>(() => Create(currency: currency!));
 
-        Assert.Equal("currency", exception.ParamName);
+        Assert.Contains("currency", exception.Errors.Keys);
     }
 
     [Theory]
@@ -121,9 +122,26 @@ public class TransactionTests
     {
         var category = new string('a', Transaction.CategoryMaxLength + 1);
 
-        var exception = Assert.Throws<ArgumentException>(() => Create(category: category));
+        var exception = Assert.Throws<DomainValidationException>(() => Create(category: category));
 
-        Assert.Equal("category", exception.ParamName);
+        Assert.Contains("category", exception.Errors.Keys);
+    }
+
+    [Fact]
+    public void Create_WithSeveralInvalidValues_ReportsEveryViolation()
+    {
+        var exception = Assert.Throws<DomainValidationException>(
+            () => Create(description: " ", amount: 0m, currency: "x", category: new string('a', Transaction.CategoryMaxLength + 1)));
+
+        Assert.Equal(["amount", "category", "currency", "description"], exception.Errors.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_WithValidValues_ReturnsNoErrors()
+    {
+        var errors = Transaction.Validate("Rent", 1200m, "BRL", category: null);
+
+        Assert.Empty(errors);
     }
 
     private static Transaction Create(
