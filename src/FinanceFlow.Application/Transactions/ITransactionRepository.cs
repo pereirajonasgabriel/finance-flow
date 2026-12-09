@@ -5,6 +5,9 @@ namespace FinanceFlow.Application.Transactions;
 /// <summary>
 /// Stores and loads transactions. Implemented by the Infrastructure layer.
 /// </summary>
+/// <remarks>
+/// Writes throw <see cref="PersistenceConflictException"/> when the database rejects them.
+/// </remarks>
 public interface ITransactionRepository
 {
     /// <summary>Adds the transaction and saves it.</summary>
@@ -12,6 +15,19 @@ public interface ITransactionRepository
 
     /// <summary>Returns the transaction, or <see langword="null"/> when it does not exist.</summary>
     Task<Transaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns the transaction for changing, or <see langword="null"/> when it does not exist.
+    /// Changes made to it are saved by <see cref="SaveChangesAsync"/>.
+    /// </summary>
+    Task<Transaction?> GetForUpdateAsync(Guid id, CancellationToken cancellationToken);
+
+    /// <summary>Saves changes made to transactions loaded with <see cref="GetForUpdateAsync"/>.</summary>
+    Task SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Deletes the transaction.</summary>
+    /// <returns><see langword="true"/> when it was deleted; <see langword="false"/> when it did not exist.</returns>
+    Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>
     /// Returns one page of transactions, newest transaction date first, and the total count.

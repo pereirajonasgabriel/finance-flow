@@ -20,6 +20,11 @@ internal static class DatabaseConstraintErrors
         {
             await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            // The UPDATE or DELETE affected no row: someone else deleted it after it was loaded.
+            throw new PersistenceConflictException(PersistenceConflict.RecordNotFound, exception);
+        }
         catch (DbUpdateException exception) when (TryGetConflict(exception) is { } conflict)
         {
             throw new PersistenceConflictException(conflict, exception);

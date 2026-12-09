@@ -230,7 +230,7 @@ public class CategoryEndpointsTests(FinanceFlowApiFactory factory)
     public async Task PostTransaction_WithUnknownCategory_Returns404AndSavesNothing()
     {
         var description = UniqueName("Orphan");
-        var request = new CreateTransactionRequest(description, 10m, "BRL", new DateOnly(2026, 12, 1), Guid.NewGuid());
+        var request = new TransactionRequest(description, 10m, "BRL", new DateOnly(2026, 12, 1), Guid.NewGuid());
 
         var response = await _client.PostAsJsonAsync("/transactions", request, CancellationToken);
 
@@ -250,7 +250,7 @@ public class CategoryEndpointsTests(FinanceFlowApiFactory factory)
 
     private async Task<TransactionResponse> CreateTransactionAsync(Guid categoryId)
     {
-        var request = new CreateTransactionRequest("Purchase", 25.5m, "BRL", new DateOnly(2026, 12, 2), categoryId);
+        var request = new TransactionRequest("Purchase", 25.5m, "BRL", new DateOnly(2026, 12, 2), categoryId);
         var response = await _client.PostAsJsonAsync("/transactions", request, CancellationToken);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<TransactionResponse>(CancellationToken))!;

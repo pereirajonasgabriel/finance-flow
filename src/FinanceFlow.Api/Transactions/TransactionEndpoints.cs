@@ -38,11 +38,55 @@ internal static class TransactionEndpoints
                 + $"page starts at 1 (default 1); pageSize is 1 to {TransactionService.MaxPageSize} "
                 + $"(default {TransactionService.DefaultPageSize}). Out-of-range values return 400.");
 
+        group.MapPut("/{id:guid}", UpdateAsync)
+            .WithName("UpdateTransaction")
+            .WithSummary("Replace a transaction")
+            .WithDescription(
+                "Replaces every editable field of an existing transaction (full replacement: send all fields). "
+                + "categoryId assigns or changes the category; null or omitted removes it. Returns 200 with the "
+                + "updated transaction, 400 with a validation Problem Details, or 404 when the transaction or the "
+                + "given categoryId does not exist. Never creates a transaction.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapDelete("/{id:guid}", DeleteAsync)
+            .WithName("DeleteTransaction")
+            .WithSummary("Delete a transaction")
+            .WithDescription(
+                "Deletes the transaction. Its category and other transactions are not affected. Returns 204, "
+                + "or 404 when the transaction does not exist.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return app;
     }
 
+    private static async Task<Results<Ok<TransactionResponse>, ValidationProblem, ProblemHttpResult>> UpdateAsync(
+        Guid id,
+        [FromBody] TransactionRequest request,
+        TransactionService service,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.UpdateAsync(id, request, cancellationToken);
+
+        return result.Status switch
+        {
+            ResultStatus.Success => TypedResults.Ok(result.Value!),
+            ResultStatus.Invalid => result.ToValidationProblem(),
+            _ => result.ToProblem(),
+        };
+    }
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(
+        Guid id,
+        TransactionService service,
+        CancellationToken cancellationToken)
+    {
+        var result = await service.DeleteAsync(id, cancellationToken);
+
+        return result.IsSuccess ? TypedResults.NoContent() : result.ToProblem();
+    }
+
     private static async Task<Results<Created<TransactionResponse>, ValidationProblem, ProblemHttpResult>> CreateAsync(
-        [FromBody] CreateTransactionRequest request,
+        [FromBody] TransactionRequest request,
         TransactionService service,
         CancellationToken cancellationToken)
     {

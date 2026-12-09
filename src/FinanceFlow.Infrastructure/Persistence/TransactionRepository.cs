@@ -21,6 +21,28 @@ internal sealed class TransactionRepository(FinanceFlowDbContext dbContext) : IT
             .Include(transaction => transaction.Category)
             .FirstOrDefaultAsync(transaction => transaction.Id == id, cancellationToken);
 
+    // Tracked (no AsNoTracking): EF Core records the changes and SaveChanges issues an UPDATE of the
+    // modified columns only. The category is included so the response can show its name.
+    public Task<Transaction?> GetForUpdateAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.Transactions
+            .Include(transaction => transaction.Category)
+            .FirstOrDefaultAsync(transaction => transaction.Id == id, cancellationToken);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken) =>
+        dbContext.SaveChangesTranslatingConflictsAsync(cancellationToken);
+
+    // One "DELETE ... WHERE id = @id" without loading the row first. The number of deleted rows tells
+    // whether the transaction existed. The category is never touched.
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var deleted = await dbContext.Transactions
+            .Where(transaction => transaction.Id == id)
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return deleted > 0;
+    }
+
     public async Task<(IReadOnlyList<Transaction> Items, int TotalCount)> ListAsync(
         int skip,
         int take,

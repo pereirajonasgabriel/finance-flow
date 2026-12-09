@@ -21,7 +21,7 @@ public class TransactionServiceTests
     public async Task CreateAsync_WithValidRequest_SavesAndReturnsTransaction()
     {
         var category = _categories.Seed("Food");
-        var request = new CreateTransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), category.Id);
+        var request = new TransactionRequest(" Groceries ", 150.75m, "brl", new DateOnly(2026, 12, 1), category.Id);
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
@@ -43,7 +43,7 @@ public class TransactionServiceTests
     [Fact]
     public async Task CreateAsync_WithoutCategory_ReturnsNullCategory()
     {
-        var request = new CreateTransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), null);
+        var request = new TransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), null);
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
@@ -56,7 +56,7 @@ public class TransactionServiceTests
     public async Task CreateAsync_WithUnknownCategory_ReturnsNotFoundAndSavesNothing()
     {
         var unknownId = Guid.NewGuid();
-        var request = new CreateTransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), unknownId);
+        var request = new TransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), unknownId);
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
@@ -69,7 +69,7 @@ public class TransactionServiceTests
     [Fact]
     public async Task CreateAsync_WithInvalidValuesAndUnknownCategory_ReportsValidationFirst()
     {
-        var request = new CreateTransactionRequest("", 1200m, "BRL", new DateOnly(2026, 12, 1), Guid.NewGuid());
+        var request = new TransactionRequest("", 1200m, "BRL", new DateOnly(2026, 12, 1), Guid.NewGuid());
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
@@ -81,7 +81,7 @@ public class TransactionServiceTests
     {
         var category = _categories.Seed("Food");
         _repository.ConflictOnNextAdd = PersistenceConflict.CategoryNotFound;
-        var request = new CreateTransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), category.Id);
+        var request = new TransactionRequest("Rent", 1200m, "BRL", new DateOnly(2026, 12, 1), category.Id);
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
@@ -91,7 +91,7 @@ public class TransactionServiceTests
     [Fact]
     public async Task CreateAsync_WithMissingFields_ReturnsRequiredErrorsAndSavesNothing()
     {
-        var request = new CreateTransactionRequest(null, null, null, null, null);
+        var request = new TransactionRequest(null, null, null, null, null);
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
@@ -106,7 +106,7 @@ public class TransactionServiceTests
     [Fact]
     public async Task CreateAsync_WithDomainViolations_ReturnsEveryError()
     {
-        var request = new CreateTransactionRequest("Rent", -5m, "R$", new DateOnly(2026, 12, 1), null);
+        var request = new TransactionRequest("Rent", -5m, "R$", new DateOnly(2026, 12, 1), null);
 
         var result = await _service.CreateAsync(request, TestContext.Current.CancellationToken);
 
@@ -232,6 +232,161 @@ public class TransactionServiceTests
         Assert.Equal(expected, TransactionService.CalculateSkip(page, pageSize));
     }
 
+    [Fact]
+    public async Task UpdateAsync_WithValidRequest_ReplacesFieldsAndSaves()
+    {
+        var transaction = _repository.Seed("Old", new DateOnly(2026, 12, 1));
+        var category = _categories.Seed("Rent");
+        var request = new TransactionRequest(" Landlord ", 1200.5m, "usd", new DateOnly(2026, 11, 30), category.Id);
+
+        var result = await _service.UpdateAsync(transaction.Id, request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.Success, result.Status);
+        var response = result.Value!;
+        Assert.Equal(transaction.Id, response.Id);
+        Assert.Equal("Landlord", response.Description);
+        Assert.Equal(1200.5m, response.Amount);
+        Assert.Equal("USD", response.Currency);
+        Assert.Equal(new DateOnly(2026, 11, 30), response.TransactionDate);
+        Assert.Equal(category.Id, response.CategoryId);
+        Assert.Equal("Rent", response.CategoryName);
+        Assert.Equal(Now, response.CreatedAt);
+        Assert.Equal(1, _repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ChangingCategory_ReturnsNewCategory()
+    {
+        var food = _categories.Seed("Food");
+        var rent = _categories.Seed("Rent");
+        var transaction = await CreateAsync(food.Id);
+
+        var result = await _service.UpdateAsync(transaction.Id, Request(rent.Id), TestContext.Current.CancellationToken);
+
+        Assert.Equal(rent.Id, result.Value!.CategoryId);
+        Assert.Equal("Rent", result.Value.CategoryName);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithNullCategoryId_RemovesCategory()
+    {
+        var transaction = await CreateAsync(_categories.Seed("Food").Id);
+
+        var result = await _service.UpdateAsync(transaction.Id, Request(categoryId: null), TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.Success, result.Status);
+        Assert.Null(result.Value!.CategoryId);
+        Assert.Null(result.Value.CategoryName);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithUnknownCategory_ReturnsNotFoundAndChangesNothing()
+    {
+        var food = _categories.Seed("Food");
+        var created = await CreateAsync(food.Id);
+        var unknownId = Guid.NewGuid();
+
+        var result = await _service.UpdateAsync(
+            created.Id,
+            new TransactionRequest("Changed", 999m, "USD", new DateOnly(2026, 1, 1), unknownId),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.NotFound, result.Status);
+        Assert.Equal("Category not found", result.Title);
+        var stored = Assert.Single(_repository.Items);
+        Assert.Equal("Groceries", stored.Description);
+        Assert.Equal(food.Id, stored.CategoryId);
+        Assert.Equal(0, _repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WhenTransactionDoesNotExist_ReturnsNotFoundAndCreatesNothing()
+    {
+        var result = await _service.UpdateAsync(Guid.NewGuid(), Request(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.NotFound, result.Status);
+        Assert.Equal("Transaction not found", result.Title);
+        Assert.Empty(_repository.Items);
+        Assert.Equal(0, _repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithInvalidValues_ReturnsEveryErrorAndChangesNothing()
+    {
+        var created = await CreateAsync(categoryId: null);
+
+        var result = await _service.UpdateAsync(
+            created.Id,
+            new TransactionRequest(" ", 0m, "R$", null, null),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.Invalid, result.Status);
+        Assert.Equal(
+            ["amount", "currency", "description", "transactionDate"],
+            result.Errors.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("Groceries", Assert.Single(_repository.Items).Description);
+        Assert.Equal(0, _repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WithInvalidValuesForMissingTransaction_ReportsValidationFirst()
+    {
+        var result = await _service.UpdateAsync(
+            Guid.NewGuid(),
+            new TransactionRequest("", 10m, "BRL", new DateOnly(2026, 1, 1), null),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.Invalid, result.Status);
+    }
+
+    [Theory]
+    [InlineData(PersistenceConflict.CategoryNotFound, "Category not found")]
+    [InlineData(PersistenceConflict.RecordNotFound, "Transaction not found")]
+    public async Task UpdateAsync_WhenDatabaseReportsMissingRow_ReturnsNotFound(PersistenceConflict conflict, string title)
+    {
+        var created = await CreateAsync(categoryId: null);
+        var category = _categories.Seed("Food");
+        _repository.ConflictOnNextSave = conflict;
+
+        var result = await _service.UpdateAsync(created.Id, Request(category.Id), TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.NotFound, result.Status);
+        Assert.Equal(title, result.Title);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WhenTransactionExists_DeletesOnlyIt()
+    {
+        var category = _categories.Seed("Food");
+        var toDelete = await CreateAsync(category.Id);
+        var other = await CreateAsync(category.Id);
+
+        var result = await _service.DeleteAsync(toDelete.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.Success, result.Status);
+        Assert.Equal(other.Id, Assert.Single(_repository.Items).Id);
+        Assert.Single(_categories.Items);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WhenTransactionDoesNotExist_ReturnsNotFound()
+    {
+        var result = await _service.DeleteAsync(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(ResultStatus.NotFound, result.Status);
+        Assert.Equal("Transaction not found", result.Title);
+    }
+
+    private static TransactionRequest Request(Guid? categoryId = null) =>
+        new("Groceries", 100m, "BRL", new DateOnly(2026, 12, 1), categoryId);
+
+    private async Task<TransactionResponse> CreateAsync(Guid? categoryId)
+    {
+        var result = await _service.CreateAsync(Request(categoryId), TestContext.Current.CancellationToken);
+        Assert.True(result.IsSuccess);
+        return result.Value!;
+    }
+
     /// <summary>
     /// Keeps transactions in a list. Mirrors the ordering of the real repository: newest date first.
     /// </summary>
@@ -266,6 +421,29 @@ public class TransactionServiceTests
 
         public Task<Transaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(Items.SingleOrDefault(transaction => transaction.Id == id));
+
+        /// <summary>When set, the next <see cref="SaveChangesAsync"/> throws this conflict, as the database would.</summary>
+        public PersistenceConflict? ConflictOnNextSave { get; set; }
+
+        public int SaveCount { get; private set; }
+
+        public Task<Transaction?> GetForUpdateAsync(Guid id, CancellationToken cancellationToken) =>
+            GetByIdAsync(id, cancellationToken);
+
+        public Task SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            if (ConflictOnNextSave is { } conflict)
+            {
+                ConflictOnNextSave = null;
+                throw new PersistenceConflictException(conflict);
+            }
+
+            SaveCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult(Items.RemoveAll(transaction => transaction.Id == id) > 0);
 
         public Task<(IReadOnlyList<Transaction> Items, int TotalCount)> ListAsync(
             int skip,

@@ -146,6 +146,74 @@ public class TransactionTests
         Assert.Empty(errors);
     }
 
+    [Fact]
+    public void Update_ReplacesEveryEditableValue()
+    {
+        var transaction = Create(category: Category.Create("Food", CreatedAt));
+        var newCategory = Category.Create("Rent", CreatedAt);
+
+        transaction.Update("  Landlord ", 1200.5m, "usd", new DateOnly(2026, 11, 30), newCategory);
+
+        Assert.Equal("Landlord", transaction.Description);
+        Assert.Equal(1200.5m, transaction.Amount);
+        Assert.Equal("USD", transaction.Currency);
+        Assert.Equal(new DateOnly(2026, 11, 30), transaction.TransactionDate);
+        Assert.Equal(newCategory.Id, transaction.CategoryId);
+        Assert.Same(newCategory, transaction.Category);
+    }
+
+    [Fact]
+    public void Update_KeepsIdAndCreatedAt()
+    {
+        var transaction = Create();
+        var id = transaction.Id;
+        var createdAt = transaction.CreatedAt;
+
+        transaction.Update("Rent", 1200m, "BRL", new DateOnly(2026, 12, 5), category: null);
+
+        Assert.Equal(id, transaction.Id);
+        Assert.Equal(createdAt, transaction.CreatedAt);
+    }
+
+    [Fact]
+    public void Update_WithNullCategory_RemovesCategory()
+    {
+        var transaction = Create(category: Category.Create("Food", CreatedAt));
+
+        transaction.Update("Groceries", 100m, "BRL", TransactionDate, category: null);
+
+        Assert.Null(transaction.CategoryId);
+        Assert.Null(transaction.Category);
+    }
+
+    [Fact]
+    public void Update_WithCategory_AssignsIt()
+    {
+        var transaction = Create(category: null);
+        var category = Category.Create("Food", CreatedAt);
+
+        transaction.Update("Groceries", 100m, "BRL", TransactionDate, category);
+
+        Assert.Equal(category.Id, transaction.CategoryId);
+    }
+
+    [Fact]
+    public void Update_WithInvalidValues_ThrowsAndChangesNothing()
+    {
+        var category = Category.Create("Food", CreatedAt);
+        var transaction = Create(category: category);
+
+        var exception = Assert.Throws<DomainValidationException>(
+            () => transaction.Update(" ", -1m, "R$", new DateOnly(2026, 1, 1), category: null));
+
+        Assert.Equal(["amount", "currency", "description"], exception.Errors.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("Groceries", transaction.Description);
+        Assert.Equal(100m, transaction.Amount);
+        Assert.Equal("BRL", transaction.Currency);
+        Assert.Equal(TransactionDate, transaction.TransactionDate);
+        Assert.Equal(category.Id, transaction.CategoryId);
+    }
+
     private static Transaction Create(
         string description = "Groceries",
         decimal amount = 100m,

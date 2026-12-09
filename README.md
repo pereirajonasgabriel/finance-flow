@@ -3,7 +3,7 @@
 FinanceFlow is a personal finance application built as a **.NET 10 modular monolith**.
 It currently contains the solution structure, an ASP.NET Core Web API with a health endpoint
 and an OpenAPI document, the `Transaction` domain model, PostgreSQL persistence with EF Core,
-REST endpoints for transactions and their categories, and unit and integration tests.
+REST endpoints to create, read, update and delete transactions and their categories, and unit and integration tests.
 
 ## Solution structure
 
@@ -141,6 +141,8 @@ listens on `https://localhost:7080`).
 | `POST /transactions`         | Create a transaction. `201`, `400`, or `404` for an unknown category. |
 | `GET /transactions/{id}`     | Get a transaction by id. `200`, or `404` when it does not exist.     |
 | `GET /transactions`          | List transactions, newest first, one page at a time.                 |
+| `PUT /transactions/{id}`     | Replace a transaction. `200`, `400`, or `404` (transaction or category). |
+| `DELETE /transactions/{id}`  | Delete a transaction. `204`, or `404` when it does not exist.        |
 
 ### Categories
 
@@ -184,6 +186,23 @@ The response is `201 Created` with the transaction (including `id`, `createdAt`,
 List transactions with `GET /transactions?page=1&pageSize=20`. `page` starts at 1 (default 1) and
 `pageSize` goes from 1 to 100 (default 20). The response contains `items`, `page`, `pageSize`,
 `totalCount` and `totalPages`.
+
+Replace a transaction with `PUT /transactions/{id}`. It is a **full replacement**: send every field,
+with the same rules as creation. The response is `200 OK` with the updated transaction; `id` and
+`createdAt` never change.
+
+```bash
+curl -i -X PUT http://localhost:5080/transactions/<transaction id> \
+  -H "Content-Type: application/json" \
+  -d '{"description":"Supermarket","amount":160,"currency":"BRL","transactionDate":"2026-12-01","categoryId":null}'
+```
+
+- `categoryId` assigns or changes the category; `null` or omitting it **removes** the category.
+- An unknown transaction id returns `404` (it never creates a transaction). An unknown `categoryId`
+  returns `404` and leaves the transaction unchanged.
+
+Delete a transaction with `DELETE /transactions/{id}`: `204 No Content`, or `404` when it does not exist.
+Its category and the other transactions are not affected.
 
 Errors use [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) (`application/problem+json`):
 
