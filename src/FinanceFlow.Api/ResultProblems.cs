@@ -10,7 +10,7 @@ internal static class ResultProblems
 {
     /// <summary>400 with every invalid field.</summary>
     public static ValidationProblem ToValidationProblem<T>(this Result<T> result) =>
-        TypedResults.ValidationProblem(result.Errors);
+        TypedResults.ValidationProblem(result.Errors, detail: result.Detail);
 
     /// <summary>404 for <see cref="ResultStatus.NotFound"/>, 409 for <see cref="ResultStatus.Conflict"/>.</summary>
     public static ProblemHttpResult ToProblem<T>(this Result<T> result) =>

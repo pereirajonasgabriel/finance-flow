@@ -7,8 +7,9 @@ using FinanceFlow.Domain.Transactions;
 namespace FinanceFlow.Application.Transactions.Import;
 
 /// <summary>
-/// Previews a CSV import: parses the file and validates every row with the transaction rules,
-/// without saving anything.
+/// CSV import of transactions: <see cref="PreviewAsync"/> reports what would be imported without saving,
+/// and <see cref="ImportAsync"/> saves the file when every row is valid. Both read the file with the same
+/// parser and rules, so they cannot disagree about what is valid.
 /// </summary>
 /// <remarks>
 /// Two kinds of errors:
@@ -16,19 +17,26 @@ namespace FinanceFlow.Application.Transactions.Import;
 /// <item><b>File-level</b> (the whole request fails with <see cref="ResultStatus.Invalid"/>, key <c>file</c>): not a
 /// .csv file, empty, larger than <see cref="MaxFileSizeBytes"/>, more than <see cref="MaxRows"/> data rows, not
 /// UTF-8, missing or duplicate columns, no data rows, or CSV that cannot be parsed safely (for example a stray quote).</item>
-/// <item><b>Row-level</b> (reported in the preview): a row with invalid values. The other rows are still processed.</item>
+/// <item><b>Row-level</b>: a row with invalid values. The preview reports it and goes on; the import rejects the
+/// whole file and lists the invalid rows.</item>
 /// </list>
 /// </remarks>
-public sealed class TransactionImportService(TimeProvider timeProvider)
+public sealed class TransactionImportService(ITransactionRepository repository, TimeProvider timeProvider)
 {
     /// <summary>Largest accepted file: 5 MB.</summary>
     public const int MaxFileSizeBytes = 5 * 1024 * 1024;
 
     /// <summary>
     /// Largest accepted number of data rows. The size limit alone would allow hundreds of thousands of short
-    /// rows, and every row is kept in memory and returned in the response.
+    /// rows, and every row is kept in memory (and, in a preview, returned in the response).
     /// </summary>
     public const int MaxRows = 50_000;
+
+    /// <summary>
+    /// Most invalid rows listed when an import is rejected. The preview lists every row; a rejected import
+    /// only needs enough examples to start fixing the file.
+    /// </summary>
+    public const int MaxReportedInvalidRows = 100;
 
     /// <summary>Key of file-level errors in <see cref="Result{T}.Errors"/>.</summary>
     public const string FileErrorKey = "file";
@@ -60,10 +68,107 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
 
     private static readonly IReadOnlyDictionary<string, string[]> NoErrors = new Dictionary<string, string[]>();
 
+    /// <summary>
+    /// Parses and validates the file and reports every row. Nothing is saved.
+    /// </summary>
     /// <param name="fileName">The uploaded file name; it must end in <c>.csv</c>.</param>
     /// <param name="content">The file content. It is read once, as a stream, and never stored.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     public async Task<Result<TransactionImportPreviewResponse>> PreviewAsync(
+        string? fileName,
+        Stream content,
+        CancellationToken cancellationToken)
+    {
+        var parsed = await ReadFileAsync(fileName, content, cancellationToken).ConfigureAwait(false);
+        if (!parsed.IsSuccess)
+        {
+            return Result<TransactionImportPreviewResponse>.Invalid(parsed.Errors);
+        }
+
+        var rows = parsed.Value!
+            .Select(row => new TransactionImportRowResult(
+                row.RowNumber,
+                row.Transaction is not null,
+                row.Transaction is { } transaction
+                    ? new TransactionImportValues(transaction.Description, transaction.Amount, transaction.Currency, transaction.TransactionDate)
+                    : null,
+                row.Errors))
+            .ToList();
+
+        var validRows = rows.Count(row => row.IsValid);
+        return Result<TransactionImportPreviewResponse>.Success(
+            new TransactionImportPreviewResponse(rows.Count, validRows, rows.Count - validRows, rows));
+    }
+
+    /// <summary>
+    /// Parses and validates the file again, then saves every row as an uncategorized transaction, all or nothing.
+    /// </summary>
+    /// <remarks>
+    /// Nothing from an earlier preview is trusted: the uploaded file is the only input. When any row is invalid,
+    /// nothing is saved and the result lists the invalid rows (up to <see cref="MaxReportedInvalidRows"/>) with
+    /// keys <c>"row N: column"</c>, or <c>"row N"</c> for a problem with the whole row. The valid set is saved in a
+    /// single repository call, which the database applies as one transaction. There is no duplicate detection:
+    /// repeated rows, and repeated uploads of the same file, create separate transactions.
+    /// </remarks>
+    /// <param name="fileName">The uploaded file name; it must end in <c>.csv</c>.</param>
+    /// <param name="content">The file content. It is read once, as a stream, and never stored.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    public async Task<Result<TransactionImportResponse>> ImportAsync(
+        string? fileName,
+        Stream content,
+        CancellationToken cancellationToken)
+    {
+        var parsed = await ReadFileAsync(fileName, content, cancellationToken).ConfigureAwait(false);
+        if (!parsed.IsSuccess)
+        {
+            return Result<TransactionImportResponse>.Invalid(parsed.Errors);
+        }
+
+        var rows = parsed.Value!;
+        var invalidRows = rows.Where(row => row.Transaction is null).ToList();
+        if (invalidRows.Count > 0)
+        {
+            return RejectedImport(rows.Count, invalidRows);
+        }
+
+        var transactions = rows.Select(row => row.Transaction!).ToList();
+        await repository.AddRangeAsync(transactions, cancellationToken).ConfigureAwait(false);
+
+        return Result<TransactionImportResponse>.Success(new TransactionImportResponse(transactions.Count));
+    }
+
+    private static Result<TransactionImportResponse> RejectedImport(int totalRows, List<ParsedRow> invalidRows)
+    {
+        var errors = new Dictionary<string, string[]>();
+        foreach (var row in invalidRows.Take(MaxReportedInvalidRows))
+        {
+            foreach (var (column, messages) in row.Errors)
+            {
+                var key = column == RowErrorKey
+                    ? $"{RowErrorKey} {row.RowNumber}"
+                    : $"{RowErrorKey} {row.RowNumber}: {column}";
+                errors[key] = messages;
+            }
+        }
+
+        var detail = string.Create(
+            CultureInfo.InvariantCulture,
+            $"{invalidRows.Count:N0} of {totalRows:N0} rows are invalid, so nothing was imported. Fix them and upload the file again.");
+        if (invalidRows.Count > MaxReportedInvalidRows)
+        {
+            detail += string.Create(
+                CultureInfo.InvariantCulture,
+                $" Only the first {MaxReportedInvalidRows} invalid rows are listed; the import preview lists all of them.");
+        }
+
+        return Result<TransactionImportResponse>.Invalid(errors, detail);
+    }
+
+    /// <summary>
+    /// Reads and validates the whole file: the file-level checks, the header, and every row. Shared by the
+    /// preview and the import, so both apply exactly the same rules.
+    /// </summary>
+    private async Task<Result<List<ParsedRow>>> ReadFileAsync(
         string? fileName,
         Stream content,
         CancellationToken cancellationToken)
@@ -78,7 +183,7 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
         var limitedContent = new SizeLimitedStream(content, MaxFileSizeBytes);
         await using (limitedContent.ConfigureAwait(false))
         {
-            Result<TransactionImportPreviewResponse> result;
+            Result<List<ParsedRow>> result;
             try
             {
                 result = await ParseAsync(limitedContent, cancellationToken).ConfigureAwait(false);
@@ -95,7 +200,7 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
         }
     }
 
-    private async Task<Result<TransactionImportPreviewResponse>> ParseAsync(
+    private async Task<Result<List<ParsedRow>>> ParseAsync(
         SizeLimitedStream content,
         CancellationToken cancellationToken)
     {
@@ -113,11 +218,10 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
             var headerErrors = MapColumns(header, out var columns);
             if (headerErrors.Length > 0)
             {
-                return Result<TransactionImportPreviewResponse>.Invalid(
-                    new Dictionary<string, string[]> { [FileErrorKey] = headerErrors });
+                return Result<List<ParsedRow>>.Invalid(new Dictionary<string, string[]> { [FileErrorKey] = headerErrors });
             }
 
-            var rows = new List<TransactionImportRowResult>();
+            var rows = new List<ParsedRow>();
             while (await parser.ReadAsync().ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -139,9 +243,7 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
                 return FileError("The file has a header row but no transactions.");
             }
 
-            var validRows = rows.Count(row => row.IsValid);
-            return Result<TransactionImportPreviewResponse>.Success(
-                new TransactionImportPreviewResponse(rows.Count, validRows, rows.Count - validRows, rows));
+            return Result<List<ParsedRow>>.Success(rows);
         }
         catch (BadDataException)
         {
@@ -191,7 +293,7 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
         return [.. errors];
     }
 
-    private TransactionImportRowResult ValidateRow(
+    private ParsedRow ValidateRow(
         int rowNumber,
         string[] record,
         int columnCount,
@@ -199,7 +301,7 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
     {
         if (record.Length != columnCount)
         {
-            return Invalid(rowNumber, new Dictionary<string, string[]>
+            return new ParsedRow(rowNumber, null, new Dictionary<string, string[]>
             {
                 [RowErrorKey] =
                 [
@@ -248,22 +350,21 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
 
         if (errors.Count > 0)
         {
-            return Invalid(rowNumber, errors);
+            return new ParsedRow(rowNumber, null, errors);
         }
 
-        // Normalized exactly as an imported transaction would be (trimmed description, upper-case currency).
+        // The domain factory normalizes the values (trimmed description, upper-case currency) and, without a
+        // category, produces exactly the uncategorized transaction an import stores.
         var transaction = Transaction.Create(description, amount!.Value, currency, date!.Value, category: null, timeProvider.GetUtcNow());
 
-        return new TransactionImportRowResult(
-            rowNumber,
-            IsValid: true,
-            new TransactionImportValues(transaction.Description, transaction.Amount, transaction.Currency, transaction.TransactionDate),
-            NoErrors);
+        return new ParsedRow(rowNumber, transaction, NoErrors);
     }
 
-    private static TransactionImportRowResult Invalid(int rowNumber, IReadOnlyDictionary<string, string[]> errors) =>
-        new(rowNumber, IsValid: false, Transaction: null, errors);
+    private static Result<List<ParsedRow>> FileError(string message) =>
+        Result<List<ParsedRow>>.Invalid(new Dictionary<string, string[]> { [FileErrorKey] = [message] });
 
-    private static Result<TransactionImportPreviewResponse> FileError(string message) =>
-        Result<TransactionImportPreviewResponse>.Invalid(new Dictionary<string, string[]> { [FileErrorKey] = [message] });
+    /// <summary>
+    /// One validated data row: the transaction it would create, or its errors by column.
+    /// </summary>
+    private sealed record ParsedRow(int RowNumber, Transaction? Transaction, IReadOnlyDictionary<string, string[]> Errors);
 }

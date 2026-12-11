@@ -49,7 +49,7 @@ public sealed class Result<T>
     /// <summary>Short summary of a not-found or conflict failure.</summary>
     public string? Title { get; }
 
-    /// <summary>Explanation of a not-found or conflict failure.</summary>
+    /// <summary>Explanation of the failure as a whole (not-found, conflict, or optionally invalid).</summary>
     public string? Detail { get; }
 
     public bool IsSuccess => Status == ResultStatus.Success;
@@ -57,7 +57,9 @@ public sealed class Result<T>
 #pragma warning disable CA1000 // Factory methods on the generic type keep call sites simple: Result<T>.Success(value).
     public static Result<T> Success(T value) => new(ResultStatus.Success, value, NoErrors, null, null);
 
-    public static Result<T> Invalid(IReadOnlyDictionary<string, string[]> errors)
+    /// <param name="errors">Messages by field; at least one.</param>
+    /// <param name="detail">Optional explanation of the failure as a whole.</param>
+    public static Result<T> Invalid(IReadOnlyDictionary<string, string[]> errors, string? detail = null)
     {
         ArgumentNullException.ThrowIfNull(errors);
 
@@ -66,7 +68,7 @@ public sealed class Result<T>
             throw new ArgumentException("An invalid result needs at least one error.", nameof(errors));
         }
 
-        return new Result<T>(ResultStatus.Invalid, default, errors, null, null);
+        return new Result<T>(ResultStatus.Invalid, default, errors, null, detail);
     }
 
     public static Result<T> NotFound(string title, string detail) =>
