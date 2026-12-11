@@ -143,6 +143,20 @@ public class TransactionImportPreviewTests(FinanceFlowApiFactory factory)
     }
 
     [Fact]
+    public async Task Preview_WithMoreThan50000Rows_Returns400()
+    {
+        // About 1 MB: well under the size limit, so only the row limit applies.
+        var csv = "description,amount,currency,transactionDate"
+            + string.Concat(Enumerable.Repeat("\nA,1,BRL,2026-12-01", TransactionImportService.MaxRows + 1));
+
+        var response = await UploadAsync(csv);
+
+        await AssertFileErrorAsync(
+            response,
+            "The file has more than 50,000 transactions. Split it into files of at most 50,000 rows each.");
+    }
+
+    [Fact]
     public async Task Preview_WithNonCsvFile_Returns400()
     {
         var response = await UploadAsync("description,amount,currency,transactionDate\nCoffee,1,BRL,2026-12-01", "statement.xlsx");

@@ -14,8 +14,8 @@ namespace FinanceFlow.Application.Transactions.Import;
 /// Two kinds of errors:
 /// <list type="bullet">
 /// <item><b>File-level</b> (the whole request fails with <see cref="ResultStatus.Invalid"/>, key <c>file</c>): not a
-/// .csv file, empty, larger than <see cref="MaxFileSizeBytes"/>, not UTF-8, missing or duplicate columns, no data
-/// rows, or CSV that cannot be parsed safely (for example a stray quote).</item>
+/// .csv file, empty, larger than <see cref="MaxFileSizeBytes"/>, more than <see cref="MaxRows"/> data rows, not
+/// UTF-8, missing or duplicate columns, no data rows, or CSV that cannot be parsed safely (for example a stray quote).</item>
 /// <item><b>Row-level</b> (reported in the preview): a row with invalid values. The other rows are still processed.</item>
 /// </list>
 /// </remarks>
@@ -23,6 +23,12 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
 {
     /// <summary>Largest accepted file: 5 MB.</summary>
     public const int MaxFileSizeBytes = 5 * 1024 * 1024;
+
+    /// <summary>
+    /// Largest accepted number of data rows. The size limit alone would allow hundreds of thousands of short
+    /// rows, and every row is kept in memory and returned in the response.
+    /// </summary>
+    public const int MaxRows = 50_000;
 
     /// <summary>Key of file-level errors in <see cref="Result{T}.Errors"/>.</summary>
     public const string FileErrorKey = "file";
@@ -115,6 +121,16 @@ public sealed class TransactionImportService(TimeProvider timeProvider)
             while (await parser.ReadAsync().ConfigureAwait(false))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                // Stops at the first row past the limit, so memory and response size stay bounded
+                // however short the rows are.
+                if (rows.Count == MaxRows)
+                {
+                    return FileError(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"The file has more than {MaxRows:N0} transactions. Split it into files of at most {MaxRows:N0} rows each."));
+                }
+
                 rows.Add(ValidateRow(parser.Row, parser.Record ?? [], header.Length, columns));
             }
 

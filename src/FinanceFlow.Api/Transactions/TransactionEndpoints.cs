@@ -64,11 +64,12 @@ internal static class TransactionEndpoints
             .WithSummary("Preview a CSV import")
             .WithDescription(
                 "Parses an uploaded CSV file (multipart/form-data, field \"file\") and validates every row "
-                + "without saving anything. The file must be UTF-8, comma-separated, at most 5 MB, with a header row "
-                + "naming the columns description, amount, currency and transactionDate in any order and casing. "
-                + "Returns 200 with one result per data row (normalized values, or validation messages by column), "
-                + "or 400 with a validation Problem Details for file-level problems: no file, empty, too large, not "
-                + "CSV or UTF-8, missing or repeated columns, or CSV that cannot be parsed.")
+                + "without saving anything. The file must be UTF-8, comma-separated, at most 5 MB and 50,000 data "
+                + "rows, with a header row naming the columns description, amount, currency and transactionDate in "
+                + "any order and casing. Returns 200 with one result per data row (normalized values, or validation "
+                + "messages by column), or 400 with a validation Problem Details for file-level problems: no file, "
+                + "empty, too large or too many rows, not CSV or UTF-8, missing or repeated columns, or CSV that "
+                + "cannot be parsed.")
             // Documents the multipart body for OpenAPI only. (.Accepts would also make routing answer 415 for
             // other content types, instead of the clear 400 the endpoint returns.)
             .AddOpenApiOperationTransformer(DescribeImportUpload);

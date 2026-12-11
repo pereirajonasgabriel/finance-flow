@@ -8,6 +8,8 @@ public class TransactionImportServiceTests
 {
     private const string Header = "description,amount,currency,transactionDate";
 
+    private static readonly string LongDescription = new('d', 100);
+
     private readonly TransactionImportService _service = new(new FixedTimeProvider(new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero)));
 
     [Fact]
@@ -315,6 +317,37 @@ public class TransactionImportServiceTests
     }
 
     [Fact]
+    public async Task PreviewAsync_WithExactlyMaxRows_IsAccepted()
+    {
+        var preview = AssertSuccess(await PreviewAsync(CsvWithRows(TransactionImportService.MaxRows)));
+
+        Assert.Equal(50_000, preview.TotalRows);
+        Assert.Equal(50_000, preview.ValidRows);
+        Assert.Equal(50_001, preview.Rows[^1].RowNumber);
+    }
+
+    [Fact]
+    public async Task PreviewAsync_WithMoreThanMaxRows_Fails()
+    {
+        AssertFileError(
+            await PreviewAsync(CsvWithRows(TransactionImportService.MaxRows + 1)),
+            "The file has more than 50,000 transactions. Split it into files of at most 50,000 rows each.");
+    }
+
+    [Fact]
+    public async Task PreviewAsync_RowLimit_CountsInvalidRowsButNotBlankLines()
+    {
+        var invalidRows = string.Concat(Enumerable.Repeat("\n,0,X,2026-99-99", TransactionImportService.MaxRows));
+
+        var preview = AssertSuccess(await PreviewAsync($"{Header}{invalidRows}\n\n\n"));
+
+        Assert.Equal(TransactionImportService.MaxRows, preview.InvalidRows);
+        AssertFileError(
+            await PreviewAsync($"{Header}{invalidRows}\n,0,X,2026-99-99"),
+            "The file has more than 50,000 transactions. Split it into files of at most 50,000 rows each.");
+    }
+
+    [Fact]
     public async Task PreviewAsync_StopsReadingAtTheLimit()
     {
         using var endless = new EndlessStream();
@@ -354,18 +387,26 @@ public class TransactionImportServiceTests
         Assert.Equal(message, Assert.Single(Assert.Single(result.Errors, error => error.Key == TransactionImportService.FileErrorKey).Value));
     }
 
+    /// <summary>A valid CSV with a header and <paramref name="rows"/> short data rows (about 20 bytes each).</summary>
+    private static string CsvWithRows(int rows) =>
+        Header + string.Concat(Enumerable.Repeat("\nA,1,BRL,2026-12-01", rows));
+
     /// <summary>A valid CSV of exactly <paramref name="size"/> bytes (ASCII, so one byte per character).</summary>
+    /// <remarks>
+    /// Rows have 100-character descriptions (about 125 bytes each), so 5 MB holds about 42,000 rows:
+    /// under the row limit, which these size tests must not hit.
+    /// </remarks>
     private static byte[] CsvOfSize(int size)
     {
-        const string row = "\nCoffee,18.50,BRL,2026-12-01";
-        var builder = new StringBuilder(Header, size);
+        var row = $"\n{LongDescription},18.50,BRL,2026-12-01";
+        var builder = new StringBuilder($"{Header}\nCoffee,18.50,BRL,2026-12-01", size);
 
         while (builder.Length + row.Length <= size)
         {
             builder.Append(row);
         }
 
-        // Pad the last description so the total is exactly the requested size.
+        // Pad the first, short description so the total is exactly the requested size; it stays under 200 characters.
         builder.Insert(Header.Length + 1, new string('x', size - builder.Length));
         return Encoding.ASCII.GetBytes(builder.ToString());
     }
@@ -373,7 +414,8 @@ public class TransactionImportServiceTests
     /// <summary>A never-ending stream of valid rows, counting what was read.</summary>
     private sealed class EndlessStream : Stream
     {
-        private static readonly byte[] Content = Encoding.ASCII.GetBytes($"{Header}\n" + string.Concat(Enumerable.Repeat("Coffee,1,BRL,2026-12-01\n", 1000)));
+        // Long rows, so the size limit is reached before the row limit.
+        private static readonly byte[] Content = Encoding.ASCII.GetBytes($"{Header}\n" + string.Concat(Enumerable.Repeat($"{LongDescription},1,BRL,2026-12-01\n", 1000)));
 
         public long BytesRead { get; private set; }
 

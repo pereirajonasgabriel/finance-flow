@@ -221,7 +221,8 @@ curl -i -X POST http://localhost:5080/transactions/import/preview \
 
 Upload the file as `multipart/form-data` in a field named `file`. Supported format (v1):
 
-- A `.csv` file of at most **5 MB**, UTF-8 encoded (with or without BOM), comma-separated.
+- A `.csv` file of at most **5 MB** and at most **50,000 data rows**, UTF-8 encoded (with or without BOM),
+  comma-separated. Larger statements must be split into several files.
 - A header row naming the columns `description`, `amount`, `currency` and `transactionDate`, in any
   order and letter casing. Each must appear exactly once; other columns are ignored.
 - Standard CSV quoting: enclose a value containing commas, quotes or line breaks in double quotes, and
@@ -259,8 +260,8 @@ Categories are not assigned in this version. The response lists every data row:
 - An invalid row does not stop the others from being checked. Its `errors` lists messages by column, or
   under `row` when the row has the wrong number of values.
 - The whole request fails with `400` and an `errors.file` message when the file cannot be previewed:
-  no file, empty file, over 5 MB, not `.csv`, not UTF-8, missing or repeated columns, only a header, or
-  CSV that cannot be parsed safely (such as a quote inside an unquoted value).
+  no file, empty file, over 5 MB or 50,000 rows, not `.csv`, not UTF-8, missing or repeated columns,
+  only a header, or CSV that cannot be parsed safely (such as a quote inside an unquoted value).
 
 `samples/transactions-import.csv` has valid and invalid rows to try it.
 
