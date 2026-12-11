@@ -1,3 +1,4 @@
+using System.Globalization;
 using FinanceFlow.Application.Categories;
 using FinanceFlow.Domain.Categories;
 using FinanceFlow.Domain.Transactions;
@@ -134,16 +135,24 @@ public sealed class TransactionService(
         return deleted ? Result<Guid>.Success(id) : TransactionNotFound<Guid>(id);
     }
 
-    /// <param name="page">Page number, starting at 1. Defaults to 1.</param>
-    /// <param name="pageSize">Items per page, from 1 to <see cref="MaxPageSize"/>. Defaults to <see cref="DefaultPageSize"/>.</param>
-    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <summary>
+    /// Returns one page of the transactions that match the optional filters, newest transaction date first.
+    /// </summary>
+    /// <remarks>
+    /// Page: starts at 1 (default 1); page size: 1 to <see cref="MaxPageSize"/> (default <see cref="DefaultPageSize"/>).
+    /// Filters (all optional, combined with AND): <c>from</c> and <c>to</c> are inclusive <c>yyyy-MM-dd</c> dates with
+    /// <c>from</c> not after <c>to</c>; <c>categoryId</c> is a UUID (an unknown one simply matches nothing);
+    /// <c>currency</c> follows the domain's currency rule, in any casing. Every invalid value is reported at once.
+    /// The total count is the number of transactions matching the filters.
+    /// </remarks>
     public async Task<Result<PagedResponse<TransactionResponse>>> ListAsync(
-        int? page,
-        int? pageSize,
+        TransactionListRequest request,
         CancellationToken cancellationToken)
     {
-        var pageNumber = page ?? 1;
-        var size = pageSize ?? DefaultPageSize;
+        ArgumentNullException.ThrowIfNull(request);
+
+        var pageNumber = request.Page ?? 1;
+        var size = request.PageSize ?? DefaultPageSize;
         var errors = new Dictionary<string, string[]>();
 
         if (pageNumber < 1)
@@ -156,13 +165,15 @@ public sealed class TransactionService(
             errors["pageSize"] = [$"Page size must be between 1 and {MaxPageSize}."];
         }
 
+        var filter = ValidateFilter(request, errors);
+
         if (errors.Count > 0)
         {
             return Result<PagedResponse<TransactionResponse>>.Invalid(errors);
         }
 
         var (items, totalCount) = await repository
-            .ListAsync(CalculateSkip(pageNumber, size), size, cancellationToken)
+            .ListAsync(filter, CalculateSkip(pageNumber, size), size, cancellationToken)
             .ConfigureAwait(false);
 
         var totalPages = (int)Math.Ceiling(totalCount / (double)size);
@@ -188,6 +199,66 @@ public sealed class TransactionService(
         var skip = (long)(page - 1) * pageSize;
 
         return (int)Math.Min(skip, int.MaxValue);
+    }
+
+    /// <summary>
+    /// Parses the filter values strictly, adding a message to <paramref name="errors"/> for each invalid one.
+    /// Blank values mean "no filter".
+    /// </summary>
+    private static TransactionFilter ValidateFilter(TransactionListRequest request, Dictionary<string, string[]> errors)
+    {
+        var from = ParseDate(request.From, "from", "The start date (from)", errors);
+        var to = ParseDate(request.To, "to", "The end date (to)", errors);
+
+        if (from > to)
+        {
+            errors["from"] = ["The start date (from) must be on or before the end date (to)."];
+        }
+
+        Guid? categoryId = null;
+        if (!string.IsNullOrWhiteSpace(request.CategoryId))
+        {
+            if (Guid.TryParse(request.CategoryId.Trim(), out var parsedId))
+            {
+                categoryId = parsedId;
+            }
+            else
+            {
+                errors["categoryId"] = [$"Category id \"{request.CategoryId}\" is not a UUID, such as 3fa85f64-5717-4562-b3fc-2c963f66afa6."];
+            }
+        }
+
+        string? currency = null;
+        if (!string.IsNullOrWhiteSpace(request.Currency))
+        {
+            if (Transaction.TryNormalizeCurrency(request.Currency, out var code))
+            {
+                currency = code;
+            }
+            else
+            {
+                errors["currency"] = [Transaction.InvalidCurrencyMessage];
+            }
+        }
+
+        return new TransactionFilter(from, to, categoryId, currency);
+    }
+
+    private static DateOnly? ParseDate(string? value, string key, string label, Dictionary<string, string[]> errors)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        // Exactly yyyy-MM-dd: no time, no other formats, no culture-specific day/month order.
+        if (DateOnly.TryParseExact(value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        {
+            return date;
+        }
+
+        errors[key] = [$"{label} \"{value}\" is not a valid date. Use the format yyyy-MM-dd, such as 2026-01-31."];
+        return null;
     }
 
     internal static Result<T> TransactionNotFound<T>(Guid id) =>

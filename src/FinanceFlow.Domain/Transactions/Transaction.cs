@@ -22,6 +22,9 @@ public sealed class Transaction
     /// <summary>Maximum number of decimal places allowed in <see cref="Amount"/>.</summary>
     public const int AmountMaxDecimalPlaces = 2;
 
+    /// <summary>The message used when a currency code breaks the format rule.</summary>
+    public const string InvalidCurrencyMessage = "Currency must be a three-letter ISO 4217 code, such as \"BRL\" or \"USD\".";
+
     // Used by EF Core when loading from the database.
     private Transaction()
     {
@@ -172,13 +175,27 @@ public sealed class Transaction
             errors[nameof(amount)] = $"Amount must have at most {AmountMaxDecimalPlaces} decimal places.";
         }
 
-        var code = NormalizeCurrency(currency);
-        if (code.Length != CurrencyCodeLength || !code.All(char.IsAsciiLetterUpper))
+        if (!TryNormalizeCurrency(currency, out _))
         {
-            errors[nameof(currency)] = "Currency must be a three-letter ISO 4217 code, such as \"BRL\" or \"USD\".";
+            errors[nameof(currency)] = InvalidCurrencyMessage;
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// Applies the currency rule: three ASCII letters, surrounding spaces ignored, any letter casing.
+    /// </summary>
+    /// <param name="currency">The code as typed, such as " brl ".</param>
+    /// <param name="code">The upper-case code, such as "BRL", when valid; otherwise empty.</param>
+    /// <returns><see langword="true"/> when the code follows the rule.</returns>
+    public static bool TryNormalizeCurrency(string? currency, out string code)
+    {
+        var normalized = NormalizeCurrency(currency);
+        var isValid = normalized.Length == CurrencyCodeLength && normalized.All(char.IsAsciiLetterUpper);
+
+        code = isValid ? normalized : string.Empty;
+        return isValid;
     }
 
     private static string NormalizeCurrency(string? currency) =>

@@ -143,7 +143,7 @@ listens on `https://localhost:7080`).
 | `DELETE /categories/{id}`    | Delete an unused category. `204`, `404`, or `409` while in use.      |
 | `POST /transactions`         | Create a transaction. `201`, `400`, or `404` for an unknown category. |
 | `GET /transactions/{id}`     | Get a transaction by id. `200`, or `404` when it does not exist.     |
-| `GET /transactions`          | List transactions, newest first, one page at a time.                 |
+| `GET /transactions`          | List transactions, newest first, one page at a time; optional filters by date range, category and currency. |
 | `PUT /transactions/{id}`     | Replace a transaction. `200`, `400`, or `404` (transaction or category). |
 | `DELETE /transactions/{id}`  | Delete a transaction. `204`, or `404` when it does not exist.        |
 | `POST /transactions/import/preview` | Validate a CSV statement without saving. `200` with row results, or `400`. |
@@ -191,6 +191,26 @@ The response is `201 Created` with the transaction (including `id`, `createdAt`,
 List transactions with `GET /transactions?page=1&pageSize=20`. `page` starts at 1 (default 1) and
 `pageSize` goes from 1 to 100 (default 20). The response contains `items`, `page`, `pageSize`,
 `totalCount` and `totalPages`.
+
+Filter the list with optional query parameters, combined with AND:
+
+| Parameter    | Meaning                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `from`       | Transactions on or after this date (inclusive), `yyyy-MM-dd`.                            |
+| `to`         | Transactions on or before this date (inclusive), `yyyy-MM-dd`. Must not be before `from`. |
+| `categoryId` | Transactions in this category (UUID). An unknown id returns an empty page, not `404`.    |
+| `currency`   | Transactions in this currency: three letters, any casing (`brl` matches `BRL`).          |
+
+```bash
+curl "http://localhost:5080/transactions?from=2026-01-01&to=2026-01-31"
+curl "http://localhost:5080/transactions?categoryId=<category id>&currency=brl&page=2&pageSize=10"
+```
+
+- Filtering happens in the database before paging, so `totalCount` and `totalPages` count only the
+  matching transactions. Order and paging rules are the same as without filters.
+- A blank value (`?currency=`) means "no filter". A malformed value (such as `from=31/01/2026`,
+  `categoryId=abc` or `currency=R$`) or `from` after `to` returns `400`, listing every invalid parameter
+  in `errors`.
 
 Replace a transaction with `PUT /transactions/{id}`. It is a **full replacement**: send every field,
 with the same rules as creation. The response is `200 OK` with the updated transaction; `id` and
