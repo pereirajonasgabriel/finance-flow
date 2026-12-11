@@ -15,6 +15,14 @@ internal sealed class TransactionRepository(FinanceFlowDbContext dbContext) : IT
         return dbContext.SaveChangesTranslatingConflictsAsync(cancellationToken);
     }
 
+    // One SaveChanges for the whole set: EF Core sends the INSERTs in batches inside one database transaction,
+    // so a failure on any row rolls back every row of the set.
+    public Task AddRangeAsync(IReadOnlyCollection<Transaction> transactions, CancellationToken cancellationToken)
+    {
+        dbContext.Transactions.AddRange(transactions);
+        return dbContext.SaveChangesTranslatingConflictsAsync(cancellationToken);
+    }
+
     public Task<Transaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.Transactions
             .AsNoTracking()

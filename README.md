@@ -147,6 +147,7 @@ listens on `https://localhost:7080`).
 | `PUT /transactions/{id}`     | Replace a transaction. `200`, `400`, or `404` (transaction or category). |
 | `DELETE /transactions/{id}`  | Delete a transaction. `204`, or `404` when it does not exist.        |
 | `POST /transactions/import/preview` | Validate a CSV statement without saving. `200` with row results, or `400`. |
+| `POST /transactions/import` | Import a CSV statement, all or nothing. `200` with `importedCount`, or `400`. |
 
 ### Categories
 
@@ -212,7 +213,7 @@ Its category and the other transactions are not affected.
 
 `POST /transactions/import/preview` checks a bank statement before anything is imported: it parses
 an uploaded CSV, validates every row with the same rules as `POST /transactions`, and returns what
-would be imported. **Nothing is saved**; persisting the rows will come in a later version.
+would be imported. **Nothing is saved**; to save the rows, confirm with `POST /transactions/import` (below).
 
 ```bash
 curl -i -X POST http://localhost:5080/transactions/import/preview \
@@ -263,12 +264,53 @@ Categories are not assigned in this version. The response lists every data row:
   no file, empty file, over 5 MB or 50,000 rows, not `.csv`, not UTF-8, missing or repeated columns,
   only a header, or CSV that cannot be parsed safely (such as a quote inside an unquoted value).
 
-`samples/transactions-import.csv` has valid and invalid rows to try it.
+`samples/transactions-import.csv` has valid and invalid rows to try it; `samples/transactions-import-valid.csv`
+has only valid rows.
+
+### CSV import
+
+After reviewing the preview, confirm with `POST /transactions/import` to create the transactions:
+
+```bash
+curl -i -X POST http://localhost:5080/transactions/import \
+  -F "file=@samples/transactions-import-valid.csv;type=text/csv"
+```
+
+```json
+{ "importedCount": 3 }
+```
+
+- Upload the file again (same field, same format and limits as the preview). The import **validates it
+  again** with exactly the same rules; nothing from an earlier preview is reused.
+- **All or nothing.** If every row is valid, one uncategorized transaction is created per row, all in
+  one database transaction: if saving fails, no row is kept. If any row is invalid, **nothing is saved**
+  and the response is `400` with the invalid rows (at most 100 are listed; the preview lists all):
+
+  ```json
+  {
+    "title": "One or more validation errors occurred.",
+    "status": 400,
+    "detail": "2 of 3 rows are invalid, so nothing was imported. Fix them and upload the file again.",
+    "errors": {
+      "row 3: amount": ["Amount must be greater than zero."],
+      "row 4: transactionDate": ["Transaction date \"2026-31-12\" is not a valid date. Use the format yyyy-MM-dd, such as 2026-12-01."]
+    }
+  }
+  ```
+
+  Keys are `row N: column`, or `row N` for a problem with the whole row; `N` is the row number in the file
+  (the header is row 1). File-level problems return `400` with `errors.file`, as in the preview, and a file
+  with only a header is rejected.
+- **Not idempotent (v1 limitation).** There is no duplicate detection: identical rows in a file become
+  separate transactions, and **uploading the same file again imports it again**. Do not retry an import
+  automatically after a timeout without checking whether the first attempt succeeded
+  (for example with `GET /transactions`).
+- Imported transactions have no category; assign one later with `PUT /transactions/{id}`.
 
 Errors use [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) (`application/problem+json`):
 
 - `400 Bad Request`: invalid values (the `errors` object lists every invalid field), malformed JSON,
-  a missing body, `page`/`pageSize` out of range, or a CSV file that cannot be previewed.
+  a missing body, `page`/`pageSize` out of range, or a CSV file that cannot be previewed or imported.
 - `404 Not Found`: no transaction or category with that id.
 - `409 Conflict`: a category name that already exists, or deleting a category that is in use.
 

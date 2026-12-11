@@ -137,3 +137,30 @@ Content-Type: text/csv
 
 < ../../samples/transactions-import.csv
 --FinanceFlowBoundary--
+
+### CSV import
+
+# Validates the file again and, when every row is valid, creates all the transactions (all or nothing).
+# NOT idempotent: sending this request twice imports the file twice.
+POST {{baseUrl}}/transactions/import
+Content-Type: multipart/form-data; boundary=FinanceFlowBoundary
+
+--FinanceFlowBoundary
+Content-Disposition: form-data; name="file"; filename="transactions-import-valid.csv"
+Content-Type: text/csv
+
+< ../../samples/transactions-import-valid.csv
+--FinanceFlowBoundary--
+
+###
+
+# A file with invalid rows: returns 400 listing them, and imports nothing.
+POST {{baseUrl}}/transactions/import
+Content-Type: multipart/form-data; boundary=FinanceFlowBoundary
+
+--FinanceFlowBoundary
+Content-Disposition: form-data; name="file"; filename="transactions-import.csv"
+Content-Type: text/csv
+
+< ../../samples/transactions-import.csv
+--FinanceFlowBoundary--

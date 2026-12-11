@@ -10,7 +10,23 @@ public class TransactionImportServiceTests
 
     private static readonly string LongDescription = new('d', 100);
 
-    private readonly TransactionImportService _service = new(new FixedTimeProvider(new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero)));
+    private readonly InMemoryTransactionRepository _repository = new();
+
+    private readonly TransactionImportService _service;
+
+    public TransactionImportServiceTests()
+    {
+        _service = new TransactionImportService(_repository, new FixedTimeProvider(new DateTimeOffset(2026, 12, 9, 12, 0, 0, TimeSpan.Zero)));
+    }
+
+    [Fact]
+    public async Task PreviewAsync_NeverSaves()
+    {
+        AssertSuccess(await PreviewAsync($"{Header}\nCoffee,1,BRL,2026-12-01"));
+
+        Assert.Empty(_repository.Items);
+        Assert.Equal(0, _repository.AddRangeCount);
+    }
 
     [Fact]
     public async Task PreviewAsync_WithDocumentedFormat_ReturnsNormalizedRows()

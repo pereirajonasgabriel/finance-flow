@@ -40,3 +40,10 @@ public sealed record TransactionImportValues(
     string Currency,
     [property: Description("The day the transaction happened (yyyy-MM-dd).")]
     DateOnly TransactionDate);
+
+/// <summary>
+/// Result of a confirmed CSV import: how many transactions were created.
+/// </summary>
+public sealed record TransactionImportResponse(
+    [property: Description("Number of transactions created: one per data row of the file.")]
+    int ImportedCount);

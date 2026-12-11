@@ -13,6 +13,12 @@ public interface ITransactionRepository
     /// <summary>Adds the transaction and saves it.</summary>
     Task AddAsync(Transaction transaction, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Adds all the transactions and saves them in a single unit of work: either every transaction is
+    /// stored or, when saving fails, none is.
+    /// </summary>
+    Task AddRangeAsync(IReadOnlyCollection<Transaction> transactions, CancellationToken cancellationToken);
+
     /// <summary>Returns the transaction, or <see langword="null"/> when it does not exist.</summary>
     Task<Transaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken);
 

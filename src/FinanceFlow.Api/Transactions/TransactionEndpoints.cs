@@ -74,7 +74,40 @@ internal static class TransactionEndpoints
             // other content types, instead of the clear 400 the endpoint returns.)
             .AddOpenApiOperationTransformer(DescribeImportUpload);
 
+        group.MapPost("/import", ImportAsync)
+            .WithName("ImportTransactions")
+            .WithSummary("Import transactions from a CSV file")
+            .WithDescription(
+                "Validates the uploaded CSV again with exactly the rules of the preview (nothing from a previous "
+                + "preview is reused) and, when every row is valid, creates one uncategorized transaction per row in "
+                + "a single database transaction. Returns 200 with importedCount. Returns 400 with a validation "
+                + "Problem Details, and saves nothing, for the same file-level problems as the preview or when any "
+                + "row is invalid; row errors use keys \"row N: column\" (N is the CSV row number, the header being "
+                + "row 1), at most 100 rows are listed. NOT idempotent: there is no duplicate detection, so repeated "
+                + "rows become separate transactions and uploading the same file again imports it again.")
+            .AddOpenApiOperationTransformer(DescribeImportUpload);
+
         return app;
+    }
+
+    private static async Task<Results<Ok<TransactionImportResponse>, ValidationProblem>> ImportAsync(
+        HttpRequest request,
+        TransactionImportService service,
+        CancellationToken cancellationToken)
+    {
+        var (result, error) = await MultipartFileReader.ReadFileAsync(
+            request,
+            "file",
+            (fileName, content) => service.ImportAsync(fileName, content, cancellationToken),
+            cancellationToken);
+
+        if (result is null)
+        {
+            return TypedResults.ValidationProblem(
+                new Dictionary<string, string[]> { [TransactionImportService.FileErrorKey] = [error!] });
+        }
+
+        return result.IsSuccess ? TypedResults.Ok(result.Value!) : result.ToValidationProblem();
     }
 
     private static async Task<Results<Ok<TransactionResponse>, ValidationProblem, ProblemHttpResult>> UpdateAsync(
