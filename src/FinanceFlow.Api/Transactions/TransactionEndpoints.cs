@@ -1,7 +1,10 @@
 using FinanceFlow.Application;
 using FinanceFlow.Application.Transactions;
+using FinanceFlow.Application.Transactions.Import;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.OpenApi;
 
 namespace FinanceFlow.Api.Transactions;
 
@@ -56,6 +59,21 @@ internal static class TransactionEndpoints
                 + "or 404 when the transaction does not exist.")
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapPost("/import/preview", PreviewImportAsync)
+            .WithName("PreviewTransactionImport")
+            .WithSummary("Preview a CSV import")
+            .WithDescription(
+                "Parses an uploaded CSV file (multipart/form-data, field \"file\") and validates every row "
+                + "without saving anything. The file must be UTF-8, comma-separated, at most 5 MB and 50,000 data "
+                + "rows, with a header row naming the columns description, amount, currency and transactionDate in "
+                + "any order and casing. Returns 200 with one result per data row (normalized values, or validation "
+                + "messages by column), or 400 with a validation Problem Details for file-level problems: no file, "
+                + "empty, too large or too many rows, not CSV or UTF-8, missing or repeated columns, or CSV that "
+                + "cannot be parsed.")
+            // Documents the multipart body for OpenAPI only. (.Accepts would also make routing answer 415 for
+            // other content types, instead of the clear 400 the endpoint returns.)
+            .AddOpenApiOperationTransformer(DescribeImportUpload);
+
         return app;
     }
 
@@ -73,6 +91,60 @@ internal static class TransactionEndpoints
             ResultStatus.Invalid => result.ToValidationProblem(),
             _ => result.ToProblem(),
         };
+    }
+
+    private static Task DescribeImportUpload(
+        OpenApiOperation operation,
+        OpenApiOperationTransformerContext context,
+        CancellationToken cancellationToken)
+    {
+        operation.RequestBody = new OpenApiRequestBody
+        {
+            Required = true,
+            Content = new Dictionary<string, OpenApiMediaType>
+            {
+                ["multipart/form-data"] = new()
+                {
+                    Schema = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.Object,
+                        Required = new HashSet<string> { "file" },
+                        Properties = new Dictionary<string, IOpenApiSchema>
+                        {
+                            ["file"] = new OpenApiSchema
+                            {
+                                Type = JsonSchemaType.String,
+                                Format = "binary",
+                                Description = "The CSV file: UTF-8, comma-separated, header row with description, amount, "
+                                    + "currency and transactionDate; at most 5 MB.",
+                            },
+                        },
+                    },
+                },
+            },
+        };
+
+        return Task.CompletedTask;
+    }
+
+    private static async Task<Results<Ok<TransactionImportPreviewResponse>, ValidationProblem>> PreviewImportAsync(
+        HttpRequest request,
+        TransactionImportService service,
+        CancellationToken cancellationToken)
+    {
+        var (result, error) = await MultipartFileReader.ReadFileAsync(
+            request,
+            "file",
+            (fileName, content) => service.PreviewAsync(fileName, content, cancellationToken),
+            cancellationToken);
+
+        if (result is null)
+        {
+            return TypedResults.ValidationProblem(
+                new Dictionary<string, string[]> { [TransactionImportService.FileErrorKey] = [error!] });
+        }
+
+        return result.IsSuccess ? TypedResults.Ok(result.Value!) : result.ToValidationProblem();
     }
 
     private static async Task<Results<NoContent, ProblemHttpResult>> DeleteAsync(

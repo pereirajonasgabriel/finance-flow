@@ -19,6 +19,7 @@ FinanceFlow.slnx
 ├── tests/
 │   ├── FinanceFlow.IntegrationTests HTTP + PostgreSQL integration tests
 │   └── FinanceFlow.UnitTests        Unit tests
+├── samples/                         Example files, such as a CSV to preview an import
 ├── compose.yaml                     Local PostgreSQL for development
 └── .env.example                     Template for local database credentials
 ```
@@ -145,6 +146,7 @@ listens on `https://localhost:7080`).
 | `GET /transactions`          | List transactions, newest first, one page at a time.                 |
 | `PUT /transactions/{id}`     | Replace a transaction. `200`, `400`, or `404` (transaction or category). |
 | `DELETE /transactions/{id}`  | Delete a transaction. `204`, or `404` when it does not exist.        |
+| `POST /transactions/import/preview` | Validate a CSV statement without saving. `200` with row results, or `400`. |
 
 ### Categories
 
@@ -206,10 +208,67 @@ curl -i -X PUT http://localhost:5080/transactions/<transaction id> \
 Delete a transaction with `DELETE /transactions/{id}`: `204 No Content`, or `404` when it does not exist.
 Its category and the other transactions are not affected.
 
+### CSV import preview
+
+`POST /transactions/import/preview` checks a bank statement before anything is imported: it parses
+an uploaded CSV, validates every row with the same rules as `POST /transactions`, and returns what
+would be imported. **Nothing is saved**; persisting the rows will come in a later version.
+
+```bash
+curl -i -X POST http://localhost:5080/transactions/import/preview \
+  -F "file=@samples/transactions-import.csv;type=text/csv"
+```
+
+Upload the file as `multipart/form-data` in a field named `file`. Supported format (v1):
+
+- A `.csv` file of at most **5 MB** and at most **50,000 data rows**, UTF-8 encoded (with or without BOM),
+  comma-separated. Larger statements must be split into several files.
+- A header row naming the columns `description`, `amount`, `currency` and `transactionDate`, in any
+  order and letter casing. Each must appear exactly once; other columns are ignored.
+- Standard CSV quoting: enclose a value containing commas, quotes or line breaks in double quotes, and
+  write a quote inside it as `""`.
+
+```csv
+description,amount,currency,transactionDate
+Coffee shop,18.50,BRL,2026-12-01
+"Dinner, ""Chez Paul""",120.00,EUR,2026-12-03
+```
+
+| Column            | Rules                                                                        |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `description`     | Required, at most 200 characters (surrounding spaces removed).               |
+| `amount`          | Dot as decimal separator, no thousands separator (`1234.50`), greater than zero, at most 2 decimals. |
+| `currency`        | Three letters; stored in upper case (`brl` becomes `BRL`).                   |
+| `transactionDate` | `yyyy-MM-dd`.                                                                |
+
+Categories are not assigned in this version. The response lists every data row:
+
+```json
+{
+  "totalRows": 2, "validRows": 1, "invalidRows": 1,
+  "rows": [
+    { "rowNumber": 2, "isValid": true,
+      "transaction": { "description": "Coffee shop", "amount": 18.50, "currency": "BRL", "transactionDate": "2026-12-01" },
+      "errors": {} },
+    { "rowNumber": 3, "isValid": false, "transaction": null,
+      "errors": { "amount": ["Amount must have at most 2 decimal places."] } }
+  ]
+}
+```
+
+- `rowNumber` is the row in the file, as a spreadsheet shows it: the header is row 1.
+- An invalid row does not stop the others from being checked. Its `errors` lists messages by column, or
+  under `row` when the row has the wrong number of values.
+- The whole request fails with `400` and an `errors.file` message when the file cannot be previewed:
+  no file, empty file, over 5 MB or 50,000 rows, not `.csv`, not UTF-8, missing or repeated columns,
+  only a header, or CSV that cannot be parsed safely (such as a quote inside an unquoted value).
+
+`samples/transactions-import.csv` has valid and invalid rows to try it.
+
 Errors use [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) (`application/problem+json`):
 
 - `400 Bad Request`: invalid values (the `errors` object lists every invalid field), malformed JSON,
-  a missing body, or `page`/`pageSize` out of range.
+  a missing body, `page`/`pageSize` out of range, or a CSV file that cannot be previewed.
 - `404 Not Found`: no transaction or category with that id.
 - `409 Conflict`: a category name that already exists, or deleting a category that is in use.
 
