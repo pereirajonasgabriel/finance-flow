@@ -139,7 +139,7 @@ public class TransactionServiceTests
     {
         _repository.Seed("Rent", new DateOnly(2026, 12, 1));
 
-        var result = await _service.ListAsync(null, null, TestContext.Current.CancellationToken);
+        var result = await _service.ListAsync(new TransactionListRequest(null, null), TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(1, result.Value!.Page);
@@ -155,7 +155,7 @@ public class TransactionServiceTests
             _repository.Seed($"Item {day}", new DateOnly(2026, 12, day));
         }
 
-        var result = await _service.ListAsync(2, 2, TestContext.Current.CancellationToken);
+        var result = await _service.ListAsync(new TransactionListRequest(2, 2), TestContext.Current.CancellationToken);
 
         var page = result.Value!;
         Assert.Equal(2, page.Page);
@@ -172,7 +172,7 @@ public class TransactionServiceTests
     [InlineData(1, TransactionService.MaxPageSize + 1, "pageSize")]
     public async Task ListAsync_WithOutOfRangeValues_ReturnsError(int page, int pageSize, string field)
     {
-        var result = await _service.ListAsync(page, pageSize, TestContext.Current.CancellationToken);
+        var result = await _service.ListAsync(new TransactionListRequest(page, pageSize), TestContext.Current.CancellationToken);
 
         Assert.False(result.IsSuccess);
         Assert.Contains(field, result.Errors.Keys);
@@ -186,7 +186,7 @@ public class TransactionServiceTests
             _repository.Seed($"Item {day}", new DateOnly(2026, 12, day));
         }
 
-        var result = await _service.ListAsync(5, 2, TestContext.Current.CancellationToken);
+        var result = await _service.ListAsync(new TransactionListRequest(5, 2), TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
         var page = result.Value!;
@@ -207,7 +207,7 @@ public class TransactionServiceTests
     {
         _repository.Seed("Rent", new DateOnly(2026, 12, 1));
 
-        var result = await _service.ListAsync(pageNumber, pageSize, TestContext.Current.CancellationToken);
+        var result = await _service.ListAsync(new TransactionListRequest(pageNumber, pageSize), TestContext.Current.CancellationToken);
 
         Assert.True(result.IsSuccess);
         var page = result.Value!;
