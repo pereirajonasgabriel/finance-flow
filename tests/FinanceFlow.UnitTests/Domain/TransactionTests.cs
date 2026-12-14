@@ -214,6 +214,29 @@ public class TransactionTests
         Assert.Equal(category.Id, transaction.CategoryId);
     }
 
+    [Theory]
+    [InlineData("brl", "BRL")]
+    [InlineData(" Usd ", "USD")]
+    [InlineData("EUR", "EUR")]
+    public void TryNormalizeCurrency_WithThreeLetters_ReturnsUpperCaseCode(string value, string expected)
+    {
+        Assert.True(Transaction.TryNormalizeCurrency(value, out var code));
+        Assert.Equal(expected, code);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("BR")]
+    [InlineData("BRLL")]
+    [InlineData("R$1")]
+    [InlineData("ÇÃO")]
+    public void TryNormalizeCurrency_WithInvalidCode_ReturnsFalse(string? value)
+    {
+        Assert.False(Transaction.TryNormalizeCurrency(value, out var code));
+        Assert.Empty(code);
+    }
+
     private static Transaction Create(
         string description = "Groceries",
         decimal amount = 100m,

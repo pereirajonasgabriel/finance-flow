@@ -124,6 +124,31 @@ GET {{baseUrl}}/transactions/00000000-0000-0000-0000-000000000000
 # List transactions
 GET {{baseUrl}}/transactions?page=1&pageSize=20
 
+###
+
+# Filter by date range (both days inclusive)
+GET {{baseUrl}}/transactions?from=2026-01-01&to=2026-01-31
+
+###
+
+# Filter by category (an unknown id returns an empty page)
+GET {{baseUrl}}/transactions?categoryId={{categoryId}}
+
+###
+
+# Filter by currency, any casing
+GET {{baseUrl}}/transactions?currency=brl&page=1&pageSize=20
+
+###
+
+# All filters combined, with paging: totalCount counts only matching transactions
+GET {{baseUrl}}/transactions?from=2026-01-01&to=2026-01-31&categoryId={{categoryId}}&currency=USD&page=2&pageSize=10
+
+###
+
+# Invalid filters: returns 400 listing every invalid parameter
+GET {{baseUrl}}/transactions?from=2026-02-01&to=2026-01-31&categoryId=abc&currency=R$
+
 ### CSV import preview
 
 # Parses and validates a CSV without saving anything. The sample has valid rows (one with a quoted

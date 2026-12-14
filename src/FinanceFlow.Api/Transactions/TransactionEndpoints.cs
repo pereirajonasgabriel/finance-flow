@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using FinanceFlow.Application;
 using FinanceFlow.Application.Transactions;
 using FinanceFlow.Application.Transactions.Import;
@@ -39,7 +40,11 @@ internal static class TransactionEndpoints
             .WithDescription(
                 "Returns one page of transactions, newest transaction date first. "
                 + $"page starts at 1 (default 1); pageSize is 1 to {TransactionService.MaxPageSize} "
-                + $"(default {TransactionService.DefaultPageSize}). Out-of-range values return 400.");
+                + $"(default {TransactionService.DefaultPageSize}). Optional filters, combined with AND: from and to "
+                + "(inclusive dates, yyyy-MM-dd, from not after to), categoryId (UUID; an unknown id returns an empty "
+                + "page) and currency (three letters, any casing). Filters are applied before paging, so totalCount "
+                + "and totalPages count only the matching transactions. Invalid values return 400 with every "
+                + "invalid parameter.");
 
         group.MapPut("/{id:guid}", UpdateAsync)
             .WithName("UpdateTransaction")
@@ -221,12 +226,20 @@ internal static class TransactionEndpoints
     }
 
     private static async Task<Results<Ok<PagedResponse<TransactionResponse>>, ValidationProblem>> ListAsync(
-        int? page,
-        int? pageSize,
+        [Description("Page number, starting at 1. Default 1.")] int? page,
+        [Description("Items per page, 1 to 100. Default 20.")] int? pageSize,
+        [Description("Only transactions on or after this date (inclusive), yyyy-MM-dd.")] string? from,
+        [Description("Only transactions on or before this date (inclusive), yyyy-MM-dd. Must not be before from.")] string? to,
+        [Description("Only transactions in this category (UUID). An unknown id returns an empty page.")] string? categoryId,
+        [Description("Only transactions in this currency: three letters, any casing (brl matches BRL).")] string? currency,
         TransactionService service,
         CancellationToken cancellationToken)
     {
-        var result = await service.ListAsync(page, pageSize, cancellationToken);
+        // The filters are bound as text and validated strictly by the service (ISO dates, UUID, currency rule),
+        // so a malformed value gets a field-specific message instead of a generic binding error.
+        var result = await service.ListAsync(
+            new TransactionListRequest(page, pageSize, from, to, categoryId, currency),
+            cancellationToken);
 
         return result.IsSuccess
             ? TypedResults.Ok(result.Value!)

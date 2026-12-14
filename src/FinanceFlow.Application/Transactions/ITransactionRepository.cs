@@ -36,9 +36,11 @@ public interface ITransactionRepository
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Returns one page of transactions, newest transaction date first, and the total count.
+    /// Returns one page of the transactions that match <paramref name="filter"/>, newest transaction date first,
+    /// and how many transactions match in total. Filtering happens in the database, before paging and counting.
     /// </summary>
     Task<(IReadOnlyList<Transaction> Items, int TotalCount)> ListAsync(
+        TransactionFilter filter,
         int skip,
         int take,
         CancellationToken cancellationToken);

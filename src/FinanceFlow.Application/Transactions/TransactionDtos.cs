@@ -79,3 +79,18 @@ public sealed record PagedResponse<T>(
     int TotalCount,
     [property: Description("The total number of pages.")]
     int TotalPages);
+
+/// <summary>
+/// Query string of <c>GET /transactions</c>: paging plus optional filters, which can be combined.
+/// </summary>
+/// <remarks>
+/// The filters arrive as text and are validated by <see cref="TransactionService.ListAsync"/>, so a malformed
+/// value gets a clear message in the same Problem Details as the other errors. An empty value means "no filter".
+/// </remarks>
+public sealed record TransactionListRequest(
+    int? Page = null,
+    int? PageSize = null,
+    string? From = null,
+    string? To = null,
+    string? CategoryId = null,
+    string? Currency = null);

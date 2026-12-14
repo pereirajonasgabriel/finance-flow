@@ -62,7 +62,11 @@ internal sealed class InMemoryTransactionRepository : ITransactionRepository
     public Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken) =>
         Task.FromResult(Items.RemoveAll(transaction => transaction.Id == id) > 0);
 
+    /// <summary>The filter received by the last <see cref="ListAsync"/> call.</summary>
+    public TransactionFilter? LastFilter { get; private set; }
+
     public Task<(IReadOnlyList<Transaction> Items, int TotalCount)> ListAsync(
+        TransactionFilter filter,
         int skip,
         int take,
         CancellationToken cancellationToken)
@@ -70,17 +74,26 @@ internal sealed class InMemoryTransactionRepository : ITransactionRepository
         // EF Core rejects a negative offset; LINQ to Objects would silently treat it as 0 and hide the bug.
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
         LastSkip = skip;
+        LastFilter = filter;
+
+        // Mirrors the filters of the real repository, which applies them in SQL before counting and paging.
+        var matching = Items
+            .Where(transaction => filter.From is not { } from || transaction.TransactionDate >= from)
+            .Where(transaction => filter.To is not { } to || transaction.TransactionDate <= to)
+            .Where(transaction => filter.CategoryId is not { } categoryId || transaction.CategoryId == categoryId)
+            .Where(transaction => filter.Currency is not { } currency || transaction.Currency == currency)
+            .ToList();
 
         IReadOnlyList<Transaction> page =
         [
-            .. Items
+            .. matching
                 .OrderByDescending(transaction => transaction.TransactionDate)
                 .ThenByDescending(transaction => transaction.Id)
                 .Skip(skip)
                 .Take(take),
         ];
 
-        return Task.FromResult((page, Items.Count));
+        return Task.FromResult((page, matching.Count));
     }
 
     /// <summary>Number of <see cref="AddRangeAsync"/> calls: an import must save everything in one call.</summary>

@@ -52,14 +52,43 @@ internal sealed class TransactionRepository(FinanceFlowDbContext dbContext) : IT
     }
 
     public async Task<(IReadOnlyList<Transaction> Items, int TotalCount)> ListAsync(
+        TransactionFilter filter,
         int skip,
         int take,
         CancellationToken cancellationToken)
     {
-        var totalCount = await dbContext.Transactions.CountAsync(cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(filter);
+
+        // Each filter adds a WHERE condition only when it is set. Nothing runs until CountAsync/ToListAsync, so
+        // both the count and the page are computed by PostgreSQL on the filtered rows.
+        var query = dbContext.Transactions.AsQueryable();
+
+        if (filter.From is { } from)
+        {
+            query = query.Where(transaction => transaction.TransactionDate >= from);
+        }
+
+        if (filter.To is { } to)
+        {
+            query = query.Where(transaction => transaction.TransactionDate <= to);
+        }
+
+        if (filter.CategoryId is { } categoryId)
+        {
+            query = query.Where(transaction => transaction.CategoryId == categoryId);
+        }
+
+        // Currencies are stored upper-case (the domain normalizes them), and the filter is upper-cased too,
+        // so a plain equality is case-insensitive for the caller.
+        if (filter.Currency is { } currency)
+        {
+            query = query.Where(transaction => transaction.Currency == currency);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken).ConfigureAwait(false);
 
         // Id is a time-ordered UUID v7, so it makes the order stable when dates are equal.
-        var items = await dbContext.Transactions
+        var items = await query
             .AsNoTracking()
             .Include(transaction => transaction.Category)
             .OrderByDescending(transaction => transaction.TransactionDate)
